@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { AdjustSlider } from "../components/AdjustSlider";
 import { CropOverlay } from "../components/CropOverlay";
@@ -26,6 +26,8 @@ import { autoSettings } from "../develop/auto";
 import { applyLook, lookOnly } from "../develop/looks";
 import { useClipboardStore } from "../store/clipboardStore";
 import { useToastStore } from "../store/toastStore";
+import { ColorMixer } from "../components/ColorMixer";
+import { ColorWheels } from "../components/ColorWheels";
 
 type LoadState =
   | { status: "loading" }
@@ -76,6 +78,10 @@ export function DevelopPage() {
   const copiedFrom = useClipboardStore((state) => state.from);
   const copyLook = useClipboardStore((state) => state.copy);
   const push = useToastStore((state) => state.push);
+  const setGrade = useDevelopStore((state) => state.setGrade);
+  const setMix = useDevelopStore((state) => state.setMix);
+  const resetGrading = useDevelopStore((state) => state.resetGrading);
+  const resetMixer = useDevelopStore((state) => state.resetMixer);
 
   const invalidId = !photoId || !UUID.test(photoId);
   const view: LoadState = invalidId ? { status: "missing" } : load;
@@ -454,25 +460,46 @@ export function DevelopPage() {
               </div>
             </details>
             {SLIDER_GROUPS.map((group) => (
-              <details
-                key={group.id}
-                className="group"
-                data-group={group.id}
-                open
-              >
-                <summary>{group.title}</summary>
-                <div className="group-body">
-                  {group.sliders.map((spec) => (
-                    <AdjustSlider
-                      key={spec.key}
-                      spec={spec}
-                      value={settings[spec.key]}
-                      onChange={setValue}
-                      onReset={resetKey}
-                    />
-                  ))}
-                </div>
-              </details>
+              <Fragment key={group.id}>
+                <details className="group" data-group={group.id} open>
+                  <summary>{group.title}</summary>
+                  <div className="group-body">
+                    {group.sliders.map((spec) => (
+                      <AdjustSlider
+                        key={spec.key}
+                        spec={spec}
+                        value={settings[spec.key]}
+                        onChange={setValue}
+                        onReset={resetKey}
+                      />
+                    ))}
+                  </div>
+                </details>
+                {group.id === "color" && (
+                  <>
+                    <details className="group" data-group="grading" open>
+                      <summary>Color grading</summary>
+                      <div className="group-body">
+                        <ColorWheels
+                          grading={settings.grading}
+                          onGrade={setGrade}
+                          onReset={resetGrading}
+                        />
+                      </div>
+                    </details>
+                    <details className="group" data-group="mixer" open>
+                      <summary>Color mixer</summary>
+                      <div className="group-body">
+                        <ColorMixer
+                          mixer={settings.mixer}
+                          onMix={setMix}
+                          onReset={resetMixer}
+                        />
+                      </div>
+                    </details>
+                  </>
+                )}
+              </Fragment>
             ))}
             <details className="group" data-group="curves" open>
               <summary>Tone Curve</summary>

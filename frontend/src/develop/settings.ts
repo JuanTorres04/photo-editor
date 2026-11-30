@@ -2,6 +2,15 @@ import { DEFAULT_CURVES, curvesAreIdentity, normalizeCurves } from "./curves";
 import type { CurveSet } from "./curves";
 import { DEFAULT_CROP, cropIsIdentity, normalizeCrop } from "./geometry";
 import type { CropSettings } from "./geometry";
+import {
+  DEFAULT_GRADING,
+  DEFAULT_MIXER,
+  gradingIsIdentity,
+  mixerIsIdentity,
+  normalizeGrading,
+  normalizeMixer,
+} from "./grading";
+import type { GradingSet, MixerSet } from "./grading";
 
 // A type alias (not an interface) so it can be stored in the database's JSON column.
 export type EditSettings = {
@@ -20,10 +29,15 @@ export type EditSettings = {
   grain: number;
   curves: CurveSet;
   crop: CropSettings;
+  grading: GradingSet;
+  mixer: MixerSet;
 };
 
-/** The settings that are a single number, which is everything the sliders control. */
-export type SettingKey = Exclude<keyof EditSettings, "curves" | "crop">;
+/** The settings that are a single number, which is everything the plain sliders control. */
+export type SettingKey = Exclude<
+  keyof EditSettings,
+  "curves" | "crop" | "grading" | "mixer"
+>;
 
 export const DEFAULT_SETTINGS: EditSettings = {
   exposure: 0,
@@ -41,6 +55,8 @@ export const DEFAULT_SETTINGS: EditSettings = {
   grain: 0,
   curves: DEFAULT_CURVES,
   crop: DEFAULT_CROP,
+  grading: DEFAULT_GRADING,
+  mixer: DEFAULT_MIXER,
 };
 
 export interface SliderSpec {
@@ -50,6 +66,8 @@ export interface SliderSpec {
   max: number;
   step: number;
   decimals: number;
+  /** Colours painted on the slider's track, showing what moving it does. */
+  gradient?: string;
 }
 
 export interface SliderGroup {
@@ -58,13 +76,27 @@ export interface SliderGroup {
   sliders: SliderSpec[];
 }
 
-const percent = (key: SettingKey, label: string): SliderSpec => ({
+const GRADIENTS = {
+  exposure: "linear-gradient(90deg, #050505, #8f8f8f 50%, #ffffff)",
+  temperature:
+    "linear-gradient(90deg, #3d7bff, #8fb2ff 30%, #dfe1e6 50%, #ffd27a 72%, #ffa21f)",
+  tint: "linear-gradient(90deg, #2fd07a, #a8e6c0 30%, #dedede 50%, #f0a7e0 72%, #e03cc2)",
+  vivid:
+    "linear-gradient(90deg, #7b7b7b, #ff7a5c 25%, #ffd45c 45%, #5cd68a 65%, #5cb7ff 82%, #b05cff)",
+};
+
+const percent = (
+  key: SettingKey,
+  label: string,
+  gradient?: string,
+): SliderSpec => ({
   key,
   label,
   min: -100,
   max: 100,
   step: 1,
   decimals: 0,
+  gradient,
 });
 
 const amount = (key: SettingKey, label: string): SliderSpec => ({
@@ -88,6 +120,7 @@ export const SLIDER_GROUPS: SliderGroup[] = [
         max: 5,
         step: 0.05,
         decimals: 2,
+        gradient: GRADIENTS.exposure,
       },
       percent("contrast", "Contrast"),
       percent("highlights", "Highlights"),
@@ -100,10 +133,10 @@ export const SLIDER_GROUPS: SliderGroup[] = [
     id: "color",
     title: "Color",
     sliders: [
-      percent("temperature", "Temperature"),
-      percent("tint", "Tint"),
-      percent("vibrance", "Vibrance"),
-      percent("saturation", "Saturation"),
+      percent("temperature", "Temperature", GRADIENTS.temperature),
+      percent("tint", "Tint", GRADIENTS.tint),
+      percent("vibrance", "Vibrance", GRADIENTS.vivid),
+      percent("saturation", "Saturation", GRADIENTS.vivid),
     ],
   },
   {
@@ -125,7 +158,9 @@ export function isDefault(settings: EditSettings): boolean {
       (spec) => settings[spec.key] === DEFAULT_SETTINGS[spec.key],
     ) &&
     curvesAreIdentity(settings.curves) &&
-    cropIsIdentity(settings.crop)
+    cropIsIdentity(settings.crop) &&
+    gradingIsIdentity(settings.grading) &&
+    mixerIsIdentity(settings.mixer)
   );
 }
 
@@ -144,5 +179,7 @@ export function normalizeSettings(value: unknown): EditSettings {
   }
   result.curves = normalizeCurves(source.curves);
   result.crop = normalizeCrop(source.crop);
+  result.grading = normalizeGrading(source.grading);
+  result.mixer = normalizeMixer(source.mixer);
   return result;
 }

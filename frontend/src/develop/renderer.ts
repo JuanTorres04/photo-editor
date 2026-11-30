@@ -5,6 +5,7 @@ import type { Size } from "./geometry";
 import { computeScopes } from "./scopes";
 import type { ScopeData } from "./scopes";
 import type { EditSettings } from "./settings";
+import { gradingIsIdentity, mixerIsIdentity, wheelUniforms } from "./grading";
 
 const SCOPE_EDGE = 256;
 
@@ -51,6 +52,13 @@ uniform vec2 u_flip;       // 1.0 where the picture is mirrored horizontally / v
 uniform vec2 u_oriented;   // size in pixels after the quarter turns, before straightening
 uniform vec2 u_outSize;    // size in pixels of the picture being drawn
 uniform float u_showFrame; // 1.0 while cropping: show the whole frame
+uniform float u_mixOn;
+uniform float u_mixH[8];
+uniform float u_mixS[8];
+uniform float u_mixL[8];
+uniform float u_gradeOn;
+uniform vec3 u_wheelColor[4];
+uniform float u_wheelLum[4];
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
@@ -88,6 +96,58 @@ float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
+}
+
+// ---- colour mixer: eight colour ranges, each with its own hue, saturation and luminance shift ----
+const float MIX_CENTER[8] = float[8](0.0, 0.083333, 0.166667, 0.333333, 0.5, 0.666667, 0.777778, 0.916667);
+const float MIX_WIDTH[8] = float[8](0.083333, 0.083333, 0.166667, 0.166667, 0.166667, 0.166667, 0.138889, 0.138889);
+
+vec3 rgb2hsv(vec3 c) {
+  vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+  vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+  vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+  float d = q.x - min(q.w, q.y);
+  float e = 1.0e-10;
+  return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+vec3 hsv2rgb(vec3 c) {
+  vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+  vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+  return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}
+
+float hueDist(float a, float b) {
+  float d = abs(a - b);
+  return min(d, 1.0 - d);
+}
+
+vec3 colorMixer(vec3 p) {
+  vec3 hsv = rgb2hsv(p);
+  // greys have no real hue, so the mixer fades out where there is little colour
+  float gate = smoothstep(0.02, 0.18, hsv.y * hsv.z);
+  if (gate <= 0.0) return p;
+
+  float sum = 0.0;
+  float dh = 0.0;
+  float ds = 0.0;
+  float dl = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float w = 1.0 - smoothstep(0.0, MIX_WIDTH[i], hueDist(hsv.x, MIX_CENTER[i]));
+    sum += w;
+    dh += w * u_mixH[i];
+    ds += w * u_mixS[i];
+    dl += w * u_mixL[i];
+  }
+  if (sum > 1.0) {
+    dh /= sum;
+    ds /= sum;
+    dl /= sum;
+  }
+  hsv.x = fract(hsv.x + dh * gate * 0.083333);               // a full slider is a shift of 30 degrees
+  hsv.y = clamp(hsv.y * (1.0 + ds * gate), 0.0, 1.0);
+  hsv.z = clamp(hsv.z * (1.0 + dl * gate * 0.6), 0.0, 1.0);
+  return hsv2rgb(hsv);
 }
 
 // Finds where a point of the finished picture comes from in the original photo.
@@ -134,6 +194,20 @@ void main() {
   float chroma = (hi - lo) / max(hi, 0.0001);
   float amount = max(1.0 + u_saturation + u_vibrance * (1.0 - chroma), 0.0);
   p = mix(vec3(luma), p, amount);
+
+    // Colour mixer
+  if (u_mixOn > 0.5) p = colorMixer(clamp(p, 0.0, 1.0));
+
+  // Colour grading wheels: tint the shadows, midtones and highlights separately
+  if (u_gradeOn > 0.5) {
+    float l = dot(clamp(p, 0.0, 1.0), LUMA);
+    float wShadow = 1.0 - smoothstep(0.0, 0.55, l);
+    float wLight = smoothstep(0.45, 1.0, l);
+    float wMid = max(0.0, 1.0 - wShadow - wLight);
+    vec3 shift = u_wheelColor[0] * wShadow + u_wheelColor[1] * wMid + u_wheelColor[2] * wLight + u_wheelColor[3];
+    float lift = u_wheelLum[0] * wShadow + u_wheelLum[1] * wMid + u_wheelLum[2] * wLight + u_wheelLum[3];
+    p = clamp(p + shift + lift, 0.0, 1.0);
+  }
 
   // Tone curves: a lookup table that folds the RGB curve and each colour channel's curve together
   if (u_curveOn > 0.5) {
@@ -207,6 +281,8 @@ const UNIFORM_NAMES = [
   "u_oriented",
   "u_outSize",
   "u_showFrame",
+  "u_mixOn",
+  "u_gradeOn",
 ] as const;
 
 type UniformName = (typeof UNIFORM_NAMES)[number];
@@ -247,6 +323,10 @@ export class DevelopRenderer {
   private thumbFbo: WebGLFramebuffer | null = null;
   private thumbWidth = 0;
   private thumbHeight = 0;
+  private readonly arrayUniforms: Record<
+    "mixH" | "mixS" | "mixL" | "wheelColor" | "wheelLum",
+    WebGLUniformLocation | null
+  >;
 
   constructor(canvas: HTMLCanvasElement, image: ImageBitmap) {
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
@@ -282,6 +362,14 @@ export class DevelopRenderer {
     this.uniforms = Object.fromEntries(
       UNIFORM_NAMES.map((name) => [name, gl.getUniformLocation(program, name)]),
     ) as Record<UniformName, WebGLUniformLocation | null>;
+
+    this.arrayUniforms = {
+      mixH: gl.getUniformLocation(program, "u_mixH[0]"),
+      mixS: gl.getUniformLocation(program, "u_mixS[0]"),
+      mixL: gl.getUniformLocation(program, "u_mixL[0]"),
+      wheelColor: gl.getUniformLocation(program, "u_wheelColor[0]"),
+      wheelLum: gl.getUniformLocation(program, "u_wheelLum[0]"),
+    };
 
     // The photo itself, with mipmaps so the small scope copy is sampled smoothly
     const texture = gl.createTexture();
@@ -404,6 +492,30 @@ export class DevelopRenderer {
     gl.uniform1f(uniforms.u_sharpen, settings.sharpen / 100);
     gl.uniform1f(uniforms.u_vignette, settings.vignette / 100);
     gl.uniform1f(uniforms.u_grain, settings.grain / 100);
+    const { grading, mixer } = settings;
+    const mixOn = !mixerIsIdentity(mixer);
+    gl.uniform1f(uniforms.u_mixOn, mixOn ? 1 : 0);
+    if (mixOn) {
+      gl.uniform1fv(
+        this.arrayUniforms.mixH,
+        Float32Array.from(mixer.hue, (value) => value / 100),
+      );
+      gl.uniform1fv(
+        this.arrayUniforms.mixS,
+        Float32Array.from(mixer.sat, (value) => value / 100),
+      );
+      gl.uniform1fv(
+        this.arrayUniforms.mixL,
+        Float32Array.from(mixer.lum, (value) => value / 100),
+      );
+    }
+    const gradeOn = !gradingIsIdentity(grading);
+    gl.uniform1f(uniforms.u_gradeOn, gradeOn ? 1 : 0);
+    if (gradeOn) {
+      const wheels = wheelUniforms(grading);
+      gl.uniform3fv(this.arrayUniforms.wheelColor, wheels.colors);
+      gl.uniform1fv(this.arrayUniforms.wheelLum, wheels.lums);
+    }
 
     const { crop } = settings;
     const oriented = orientedSize(this.width, this.height, crop.quarter);

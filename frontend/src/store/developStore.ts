@@ -5,6 +5,8 @@ import type { CurveChannel, Point } from "../develop/curves";
 import { saveEdit } from "../lib/edits";
 import { useToastStore } from "./toastStore";
 import type { CropSettings } from "../develop/geometry";
+import { DEFAULT_GRADING, DEFAULT_MIXER } from "../develop/grading";
+import type { Grade, GradeRange, MixKind } from "../develop/grading";
 
 const SAVE_DELAY_MS = 700;
 const GROUP_WINDOW_MS = 600;
@@ -30,6 +32,15 @@ interface DevelopState {
     discrete?: boolean,
   ) => void;
   setCrop: (crop: CropSettings, key: string, discrete?: boolean) => void;
+  setGrade: (
+    range: GradeRange,
+    patch: Partial<Grade>,
+    key: string,
+    discrete?: boolean,
+  ) => void;
+  setMix: (kind: MixKind, index: number, value: number) => void;
+  resetGrading: () => void;
+  resetMixer: () => void;
   resetKey: (key: SettingKey) => void;
   resetAll: () => void;
   applySettings: (settings: EditSettings) => void;
@@ -109,6 +120,63 @@ export const useDevelopStore = create<DevelopState>((set, get) => {
       lastKey = discrete ? null : group;
       lastChange = now;
       set((state) => ({ settings: { ...state.settings, crop } }));
+      schedule();
+    },
+
+    setGrade: (range, patch, key, discrete = false) => {
+      // Dragging a puck or slider is one undo step; resets are steps of their own
+      const group = `grade:${range}:${key}`;
+      const now = Date.now();
+      if (discrete || group !== lastKey || now - lastChange > GROUP_WINDOW_MS)
+        remember();
+      lastKey = discrete ? null : group;
+      lastChange = now;
+      set((state) => ({
+        settings: {
+          ...state.settings,
+          grading: {
+            ...state.settings.grading,
+            [range]: { ...state.settings.grading[range], ...patch },
+          },
+        },
+      }));
+      schedule();
+    },
+
+    setMix: (kind, index, value) => {
+      const group = `mix:${kind}:${index}`;
+      const now = Date.now();
+      if (group !== lastKey || now - lastChange > GROUP_WINDOW_MS) remember();
+      lastKey = group;
+      lastChange = now;
+      set((state) => {
+        const list = [...state.settings.mixer[kind]];
+        list[index] = value;
+        return {
+          settings: {
+            ...state.settings,
+            mixer: { ...state.settings.mixer, [kind]: list },
+          },
+        };
+      });
+      schedule();
+    },
+
+    resetGrading: () => {
+      lastKey = null;
+      remember();
+      set((state) => ({
+        settings: { ...state.settings, grading: DEFAULT_GRADING },
+      }));
+      schedule();
+    },
+
+    resetMixer: () => {
+      lastKey = null;
+      remember();
+      set((state) => ({
+        settings: { ...state.settings, mixer: DEFAULT_MIXER },
+      }));
       schedule();
     },
 
