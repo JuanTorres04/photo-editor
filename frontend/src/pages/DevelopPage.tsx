@@ -28,6 +28,11 @@ import { useClipboardStore } from "../store/clipboardStore";
 import { useToastStore } from "../store/toastStore";
 import { ColorMixer } from "../components/ColorMixer";
 import { ColorWheels } from "../components/ColorWheels";
+import type {
+  CSSProperties,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+} from "react";
 
 type LoadState =
   | { status: "loading" }
@@ -44,6 +49,31 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement && target.type !== "range";
 }
 
+const PANEL_KEY = "develop-panel-width";
+const PANEL_MIN = 320;
+const PANEL_MAX = 620;
+const PANEL_DEFAULT = 400;
+
+/** Keeps the panel width between its limits, and never more than 60% of the window. */
+function clampPanel(width: number): number {
+  const room = Math.max(
+    PANEL_MIN,
+    Math.min(PANEL_MAX, window.innerWidth * 0.6),
+  );
+  return Math.round(Math.min(Math.max(width, PANEL_MIN), room));
+}
+
+function readPanelWidth(): number {
+  try {
+    const stored = Number(window.localStorage.getItem(PANEL_KEY));
+    return Number.isFinite(stored) && stored > 0
+      ? clampPanel(stored)
+      : PANEL_DEFAULT;
+  } catch {
+    return PANEL_DEFAULT;
+  }
+}
+
 export function DevelopPage() {
   const { photoId } = useParams<{ photoId: string }>();
   const navigate = useNavigate();
@@ -56,6 +86,7 @@ export function DevelopPage() {
   const [cropping, setCropping] = useState(false);
   const [ratio, setRatio] = useState<number | null>(null);
   const [rendererReady, setRendererReady] = useState(false);
+  const [panelWidth, setPanelWidth] = useState(readPanelWidth);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<DevelopRenderer | null>(null);
 
@@ -108,6 +139,35 @@ export function DevelopPage() {
     ? shownFrame.width / shownFrame.height
     : (shown.crop.w * shownFrame.width) / (shown.crop.h * shownFrame.height);
   const fit = useFit(displayAspect);
+
+  // remember the panel width between visits
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PANEL_KEY, String(panelWidth));
+    } catch {
+      // storage can be blocked, and the width is simply not remembered
+    }
+  }, [panelWidth]);
+
+  const startPanelDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const movePanelDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      setPanelWidth(clampPanel(window.innerWidth - event.clientX));
+    }
+  };
+  const keyPanel = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 48 : 16;
+    if (event.key === "ArrowLeft")
+      setPanelWidth((width) => clampPanel(width + step));
+    else if (event.key === "ArrowRight")
+      setPanelWidth((width) => clampPanel(width - step));
+    else if (event.key === "Home") setPanelWidth(clampPanel(PANEL_MIN));
+    else if (event.key === "End") setPanelWidth(clampPanel(PANEL_MAX));
+    else return;
+    event.preventDefault();
+  };
   const getRenderer = useCallback(() => rendererRef.current, []);
 
   const handleAuto = () => {
@@ -276,7 +336,10 @@ export function DevelopPage() {
   };
 
   return (
-    <div className="develop">
+    <div
+      className="develop"
+      style={{ "--panel-w": `${panelWidth}px` } as CSSProperties}
+    >
       <section className="stage" aria-label="Photo preview">
         <div className="stage-bar">
           <Link className="back" to="/">
@@ -328,7 +391,7 @@ export function DevelopPage() {
                   }}
                   onBlur={() => setComparing(false)}
                 >
-                  Hold to compare
+                  Hold to Compare
                 </button>
               </div>
               <span
@@ -353,12 +416,12 @@ export function DevelopPage() {
           {view.status === "loading" && (
             <div className="stage-status" role="status">
               <span className="spinner" aria-hidden="true" />
-              <span className="visually-hidden">Loading photo</span>
+              <span className="visually-hidden">Loading Photo</span>
             </div>
           )}
           {view.status === "missing" && (
             <div className="state-card">
-              <h2>Photo not found</h2>
+              <h2>Photo not Found</h2>
               <p>It may have been deleted, or it belongs to another account.</p>
               <button onClick={() => navigate("/")}>Back to library</button>
             </div>
@@ -400,6 +463,21 @@ export function DevelopPage() {
         </div>
       </section>
 
+      <div
+        className="panel-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the adjustments panel"
+        aria-valuemin={PANEL_MIN}
+        aria-valuemax={PANEL_MAX}
+        aria-valuenow={panelWidth}
+        tabIndex={0}
+        onPointerDown={startPanelDrag}
+        onPointerMove={movePanelDrag}
+        onKeyDown={keyPanel}
+        onDoubleClick={() => setPanelWidth(PANEL_DEFAULT)}
+      />
+
       <aside className="adjust-panel" aria-label="Adjustments">
         {view.status === "ready" && (
           <>
@@ -411,7 +489,7 @@ export function DevelopPage() {
                 disabled={isDefault(settings)}
                 onClick={resetAll}
               >
-                Reset all
+                Reset All
               </button>
             </div>
             <div className="panel-tools">
@@ -419,7 +497,7 @@ export function DevelopPage() {
                 Auto
               </button>
               <button onClick={handleCopy} title="Copy this photo's look">
-                Copy edit
+                Copy Edit
               </button>
               <button
                 onClick={handlePaste}
@@ -430,7 +508,7 @@ export function DevelopPage() {
                     : "Copy an edit from a photo first"
                 }
               >
-                Paste edit
+                Paste Edit
               </button>
             </div>
             <details className="group" data-group="presets" open>
@@ -478,7 +556,7 @@ export function DevelopPage() {
                 {group.id === "color" && (
                   <>
                     <details className="group" data-group="grading" open>
-                      <summary>Color grading</summary>
+                      <summary>Color Grading</summary>
                       <div className="group-body">
                         <ColorWheels
                           grading={settings.grading}
@@ -488,7 +566,7 @@ export function DevelopPage() {
                       </div>
                     </details>
                     <details className="group" data-group="mixer" open>
-                      <summary>Color mixer</summary>
+                      <summary>Color Mixer</summary>
                       <div className="group-body">
                         <ColorMixer
                           mixer={settings.mixer}

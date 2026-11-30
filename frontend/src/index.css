@@ -1802,3 +1802,78 @@ input[type="range"].adjust-range.colored::-moz-range-thumb {
     0 2px 8px rgba(0, 0, 0, 0.55);
   pointer-events: none;
 }
+
+/* ---------- develop: wider panel, a drag handle, no page scroll ---------- */
+.shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+html:has(.develop) {
+  overscroll-behavior: none;
+}
+body:has(.develop) {
+  overflow: hidden;
+}
+
+.adjust-panel {
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.group-body {
+  gap: 0.8rem;
+}
+
+.panel-resizer {
+  display: none;
+}
+@media (min-width: 901px) {
+  .develop {
+    grid-template-columns: minmax(0, 1fr) 8px min(var(--panel-w, 400px), 60vw);
+  }
+  .panel-resizer {
+    position: relative;
+    display: block;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+  .panel-resizer::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 2px;
+    background: transparent;
+    transition: background 0.15s;
+  }
+  .panel-resizer:hover::after,
+  .panel-resizer:focus-visible::after {
+    background: var(--accent);
+  }
+  .panel-resizer:focus-visible {
+    outline: none;
+  }
+  .adjust-panel {
+    border-left: 0;
+  }
+}
+
+/* controls that were stretched or cramped in the old narrow panel */
+.curve-tabs .seg {
+  padding: 0.25rem 0.4rem;
+  white-space: nowrap;
+}
+.curve-svg {
+  max-width: 330px;
+  justify-self: center;
+}
+.wheel {
+  width: min(100%, 250px);
+}
+.preset-grid {
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+}
+.preset-thumb {
+  height: 72px;
+}
