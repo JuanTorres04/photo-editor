@@ -11,6 +11,8 @@ import {
   normalizeMixer,
 } from "./grading";
 import type { GradingSet, MixerSet } from "./grading";
+import { normalizeMasks } from "./masks";
+import type { Mask } from "./masks";
 
 // A type alias (not an interface) so it can be stored in the database's JSON column.
 export type EditSettings = {
@@ -31,12 +33,13 @@ export type EditSettings = {
   crop: CropSettings;
   grading: GradingSet;
   mixer: MixerSet;
+  masks: Mask[];
 };
 
 /** The settings that are a single number, which is everything the plain sliders control. */
 export type SettingKey = Exclude<
   keyof EditSettings,
-  "curves" | "crop" | "grading" | "mixer"
+  "curves" | "crop" | "grading" | "mixer" | "masks"
 >;
 
 export const DEFAULT_SETTINGS: EditSettings = {
@@ -57,6 +60,7 @@ export const DEFAULT_SETTINGS: EditSettings = {
   crop: DEFAULT_CROP,
   grading: DEFAULT_GRADING,
   mixer: DEFAULT_MIXER,
+  masks: [],
 };
 
 export interface SliderSpec {
@@ -76,7 +80,7 @@ export interface SliderGroup {
   sliders: SliderSpec[];
 }
 
-const GRADIENTS = {
+export const GRADIENTS = {
   exposure: "linear-gradient(90deg, #050505, #8f8f8f 50%, #ffffff)",
   temperature:
     "linear-gradient(90deg, #3d7bff, #8fb2ff 30%, #dfe1e6 50%, #ffd27a 72%, #ffa21f)",
@@ -160,7 +164,8 @@ export function isDefault(settings: EditSettings): boolean {
     curvesAreIdentity(settings.curves) &&
     cropIsIdentity(settings.crop) &&
     gradingIsIdentity(settings.grading) &&
-    mixerIsIdentity(settings.mixer)
+    mixerIsIdentity(settings.mixer) &&
+    settings.masks.length === 0
   );
 }
 
@@ -181,5 +186,6 @@ export function normalizeSettings(value: unknown): EditSettings {
   result.crop = normalizeCrop(source.crop);
   result.grading = normalizeGrading(source.grading);
   result.mixer = normalizeMixer(source.mixer);
+  result.masks = normalizeMasks(source.masks);
   return result;
 }

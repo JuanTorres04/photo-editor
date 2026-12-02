@@ -33,6 +33,12 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
 } from "react";
+import { MaskOverlay } from "../components/MaskOverlay";
+import { MasksPanel } from "../components/MasksPanel";
+import type { Size } from "../develop/geometry";
+import { DEFAULT_BRUSH } from "../develop/masks";
+import type { BrushOptions } from "../develop/masks";
+import { sampleColor } from "../develop/sample";
 
 type LoadState =
   | { status: "loading" }
@@ -89,6 +95,11 @@ export function DevelopPage() {
   const [panelWidth, setPanelWidth] = useState(readPanelWidth);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<DevelopRenderer | null>(null);
+  const [selectedMaskId, setSelectedMaskId] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [painting, setPainting] = useState(false);
+  const [showOverlay, setShowOverlay] = useState(false);
+  const [brush, setBrush] = useState<BrushOptions>(DEFAULT_BRUSH);
 
   const settings = useDevelopStore((state) => state.settings);
   const savedJson = useDevelopStore((state) => state.savedJson);
@@ -113,6 +124,7 @@ export function DevelopPage() {
   const setMix = useDevelopStore((state) => state.setMix);
   const resetGrading = useDevelopStore((state) => state.resetGrading);
   const resetMixer = useDevelopStore((state) => state.resetMixer);
+  const setMask = useDevelopStore((state) => state.setMask);
 
   const invalidId = !photoId || !UUID.test(photoId);
   const view: LoadState = invalidId ? { status: "missing" } : load;
@@ -123,6 +135,29 @@ export function DevelopPage() {
   // While comparing, the photo (and the scopes) show the original
   const shown = comparing ? DEFAULT_SETTINGS : settings;
   const editingCrop = cropping && !comparing;
+
+  const selectedMask =
+    settings.masks.find((mask) => mask.id === selectedMaskId) ?? null;
+  // the red overlay shows while the "show mask" box is ticked, and always while painting
+  const maskViewId =
+    !comparing && !editingCrop && selectedMask && (showOverlay || painting)
+      ? selectedMask.id
+      : null;
+  const sourceSize: Size = {
+    width: readyBitmap?.width ?? current?.width ?? 3,
+    height: readyBitmap?.height ?? current?.height ?? 2,
+  };
+
+  const handlePick = (u: number, v: number) => {
+    if (!readyBitmap || !selectedMask) return;
+    const [r, g, b] = sampleColor(readyBitmap, u, v);
+    setMask(
+      selectedMask.id,
+      (m) => ({ ...m, range: { ...m.range, colorOn: true, r, g, b } }),
+      "pick",
+    );
+    setPicking(false);
+  };
 
   // The shape of the picture on screen: the whole frame while cropping, otherwise the cropped result
   const frame = orientedSize(
@@ -259,13 +294,21 @@ export function DevelopPage() {
     };
   }, [readyBitmap]);
 
-  // 4. Redraw whenever a slider moves, the crop changes, or compare is held (once per frame at most)
+  useEffect(() => {
+    setSelectedMaskId(null);
+    setPicking(false);
+  }, [photoId]);
+
+  // 4. Redraw whenever a slider moves, the crop or a mask changes, or compare is held (once per frame at most)
   useEffect(() => {
     const frameId = requestAnimationFrame(() =>
-      rendererRef.current?.render(shown, { showFrame: editingCrop }),
+      rendererRef.current?.render(shown, {
+        showFrame: editingCrop,
+        maskView: maskViewId,
+      }),
     );
     return () => cancelAnimationFrame(frameId);
-  }, [shown, editingCrop]);
+  }, [shown, editingCrop, maskViewId]);
 
   // 5. Refresh the histogram and waveform shortly after things settle
   useEffect(() => {
@@ -306,6 +349,10 @@ export function DevelopPage() {
         redo();
       } else if (key === "c" && !modifier && !event.altKey) {
         setCropping((on) => !on);
+      } else if (key === "o" && !modifier && !event.altKey) {
+        setShowOverlay((on) => !on);
+      } else if (event.key === "Escape") {
+        setPicking(false);
       } else if (event.key === "\\" && !event.repeat) {
         setComparing(true);
       }
@@ -457,6 +504,17 @@ export function DevelopPage() {
                   onChange={setCrop}
                 />
               )}
+              {!editingCrop && !comparing && selectedMask && (
+                <MaskOverlay
+                  mask={selectedMask}
+                  crop={settings.crop}
+                  size={sourceSize}
+                  picking={picking}
+                  brush={brush}
+                  onPick={handlePick}
+                  onPainting={setPainting}
+                />
+              )}
             </div>
           )}
           {comparing && <span className="compare-badge">Original</span>}
@@ -534,6 +592,21 @@ export function DevelopPage() {
                   onCropping={setCropping}
                   onRatio={setRatio}
                   onChange={setCrop}
+                />
+              </div>
+            </details>
+            <details className="group" data-group="masks" open>
+              <summary>Masks</summary>
+              <div className="group-body">
+                <MasksPanel
+                  selectedId={selectedMaskId}
+                  onSelect={setSelectedMaskId}
+                  picking={picking}
+                  onPicking={setPicking}
+                  brush={brush}
+                  onBrush={setBrush}
+                  showOverlay={showOverlay}
+                  onShowOverlay={setShowOverlay}
                 />
               </div>
             </details>

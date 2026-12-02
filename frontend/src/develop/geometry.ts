@@ -241,3 +241,74 @@ export function flipGeometry(
         flipV: !crop.flipV,
       };
 }
+
+export type Point2 = [number, number];
+
+/** Where a point of the finished picture (0 to 1 across and down) sits in the original photo. */
+export function displayToSource(
+  [u, v]: Point2,
+  crop: CropSettings,
+  size: Size,
+): Point2 {
+  const oriented = orientedSize(size.width, size.height, crop.quarter);
+  const px = (crop.x + u * crop.w - 0.5) * oriented.width;
+  const py = (crop.y + v * crop.h - 0.5) * oriented.height;
+  const angle = (crop.angle * Math.PI) / 180;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  let ox = (c * px + s * py) / oriented.width + 0.5;
+  let oy = (-s * px + c * py) / oriented.height + 0.5;
+  if (crop.flipH) ox = 1 - ox;
+  if (crop.flipV) oy = 1 - oy;
+  switch (crop.quarter) {
+    case 1:
+      return [oy, 1 - ox];
+    case 2:
+      return [1 - ox, 1 - oy];
+    case 3:
+      return [1 - oy, ox];
+    default:
+      return [ox, oy];
+  }
+}
+
+/** Where a point of the original photo appears in the finished picture. The reverse of the function above. */
+export function sourceToDisplay(
+  [x, y]: Point2,
+  crop: CropSettings,
+  size: Size,
+): Point2 {
+  let ox: number;
+  let oy: number;
+  switch (crop.quarter) {
+    case 1:
+      ox = 1 - y;
+      oy = x;
+      break;
+    case 2:
+      ox = 1 - x;
+      oy = 1 - y;
+      break;
+    case 3:
+      ox = y;
+      oy = 1 - x;
+      break;
+    default:
+      ox = x;
+      oy = y;
+  }
+  if (crop.flipH) ox = 1 - ox;
+  if (crop.flipV) oy = 1 - oy;
+  const oriented = orientedSize(size.width, size.height, crop.quarter);
+  const qx = (ox - 0.5) * oriented.width;
+  const qy = (oy - 0.5) * oriented.height;
+  const angle = (crop.angle * Math.PI) / 180;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const px = c * qx - s * qy;
+  const py = s * qx + c * qy;
+  return [
+    (px / oriented.width + 0.5 - crop.x) / crop.w,
+    (py / oriented.height + 0.5 - crop.y) / crop.h,
+  ];
+}

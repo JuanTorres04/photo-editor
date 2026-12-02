@@ -1877,3 +1877,151 @@ body:has(.develop) {
 .preset-thumb {
   height: 72px;
 }
+
+/* ---------- masks ---------- */
+.group[data-group="masks"] {
+  --dot: #ff8a5c;
+}
+.masks {
+  display: grid;
+  gap: 0.8rem;
+}
+.mask-add {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+}
+.mask-add button {
+  padding: 0.4rem 0.5rem;
+  font-size: 0.8rem;
+}
+.mask-list {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mask-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem;
+  background: var(--panel-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+}
+.mask-row.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.mask-row .mask-pick {
+  flex: 1;
+  min-width: 0;
+  padding: 0.3rem 0.5rem;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: transparent;
+  border-color: transparent;
+}
+.mask-row button.small {
+  padding: 0.2rem 0.5rem;
+  font-size: 0.76rem;
+}
+.mask-editor {
+  display: grid;
+  gap: 0.9rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--line);
+}
+.mask-editor input[type="text"] {
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+}
+.mask-section {
+  display: grid;
+  gap: 0.65rem;
+}
+.mask-section summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.check input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.swatch.big {
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  border-radius: 6px;
+}
+
+.mask-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+.mask-overlay.shape {
+  pointer-events: none;
+}
+.mask-overlay.paint {
+  cursor: none;
+}
+.mask-overlay.pick {
+  cursor: crosshair;
+}
+.mask-svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.85));
+}
+.mask-line {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.6;
+}
+.mask-guide {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.7);
+  stroke-width: 1;
+  stroke-dasharray: 5 4;
+}
+.mask-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 18;
+  pointer-events: stroke;
+  cursor: move;
+}
+.mask-hit-fill {
+  fill: rgba(0, 0, 0, 0.001);
+  stroke: none;
+  pointer-events: all;
+  cursor: move;
+}
+.mask-handle {
+  fill: #fff;
+  stroke: #0e1917;
+  stroke-width: 2;
+  pointer-events: all;
+  cursor: grab;
+}
+.mask-cursor {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.4;
+}

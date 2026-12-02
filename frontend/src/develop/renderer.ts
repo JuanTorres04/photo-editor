@@ -2,16 +2,20 @@ import { DEFAULT_CURVES, buildLut, curvesAreIdentity } from "./curves";
 import type { CurveSet } from "./curves";
 import { orientedSize } from "./geometry";
 import type { Size } from "./geometry";
+import { gradingIsIdentity, mixerIsIdentity, wheelUniforms } from "./grading";
+import { MaskTextures } from "./maskTextures";
+import { activeMasks, maskUniforms } from "./masks";
 import { computeScopes } from "./scopes";
 import type { ScopeData } from "./scopes";
 import type { EditSettings } from "./settings";
-import { gradingIsIdentity, mixerIsIdentity, wheelUniforms } from "./grading";
 
 const SCOPE_EDGE = 256;
 
 export interface RenderOptions {
   /** While cropping: show the whole straightened photo, with empty corners dark, instead of the cropped result. */
   showFrame?: boolean;
+  /** The id of a mask to paint red over the picture, so you can see what it covers. */
+  maskView?: string | null;
 }
 
 const VERTEX = `#version 300 es
@@ -25,12 +29,14 @@ void main() {
 
 const FRAGMENT = `#version 300 es
 precision highp float;
+precision highp sampler2DArray;
 
 in vec2 v_uv;
 out vec4 outColor;
 
 uniform sampler2D u_image;
 uniform sampler2D u_curve;
+uniform sampler2DArray u_maskTex;
 uniform float u_curveOn;
 uniform float u_exposure;
 uniform float u_contrast;
@@ -45,13 +51,6 @@ uniform float u_saturation;
 uniform float u_sharpen;
 uniform float u_vignette;
 uniform float u_grain;
-uniform vec4 u_crop;       // x, y, width, height of the crop inside the straightened picture (0 to 1)
-uniform float u_angle;     // straighten angle in radians
-uniform float u_quarter;   // quarter turns clockwise, 0 to 3
-uniform vec2 u_flip;       // 1.0 where the picture is mirrored horizontally / vertically
-uniform vec2 u_oriented;   // size in pixels after the quarter turns, before straightening
-uniform vec2 u_outSize;    // size in pixels of the picture being drawn
-uniform float u_showFrame; // 1.0 while cropping: show the whole frame
 uniform float u_mixOn;
 uniform float u_mixH[8];
 uniform float u_mixS[8];
@@ -59,6 +58,22 @@ uniform float u_mixL[8];
 uniform float u_gradeOn;
 uniform vec3 u_wheelColor[4];
 uniform float u_wheelLum[4];
+uniform int u_maskCount;
+uniform float u_maskView;
+uniform vec4 u_mA[6];      // type, invert, density, feather
+uniform vec4 u_mG[6];      // geometry
+uniform vec4 u_mR[6];      // angle, colour tolerance, colour smoothness, layer
+uniform vec4 u_mC[6];      // picked colour
+uniform vec4 u_mL[6];      // luminance range: on, low, high, smoothness
+uniform vec4 u_mAdjA[6];   // exposure, contrast, highlights, shadows
+uniform vec4 u_mAdjB[6];   // temperature, tint, vibrance, saturation
+uniform vec4 u_crop;       // x, y, width, height of the crop inside the straightened picture (0 to 1)
+uniform float u_angle;     // straighten angle in radians
+uniform float u_quarter;   // quarter turns clockwise, 0 to 3
+uniform vec2 u_flip;       // 1.0 where the picture is mirrored horizontally / vertically
+uniform vec2 u_oriented;   // size in pixels after the quarter turns, before straightening
+uniform vec2 u_outSize;    // size in pixels of the picture being drawn
+uniform float u_showFrame; // 1.0 while cropping: show the whole frame
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
@@ -72,24 +87,28 @@ vec3 linearToSrgb(vec3 c) {
 }
 
 // Tone controls work on display-encoded values, which may exceed 1.0 after an exposure boost
-vec3 tone(vec3 p) {
+vec3 toneWith(vec3 p, float contrast, float highlights, float shadows, float whites, float blacks) {
   vec3 hiMask = smoothstep(0.45, 1.0, p);
   vec3 loMask = 1.0 - smoothstep(0.0, 0.55, p);
 
-  p += u_highlights * 0.32 * hiMask * p;
-  p += u_shadows * 0.30 * loMask * (1.0 - clamp(p, 0.0, 1.0));
-  p += u_whites * 0.20 * smoothstep(0.7, 1.0, p);
-  p += u_blacks * 0.18 * (1.0 - smoothstep(0.0, 0.3, p));
+  p += highlights * 0.32 * hiMask * p;
+  p += shadows * 0.30 * loMask * (1.0 - clamp(p, 0.0, 1.0));
+  p += whites * 0.20 * smoothstep(0.7, 1.0, p);
+  p += blacks * 0.18 * (1.0 - smoothstep(0.0, 0.3, p));
   p = max(p, vec3(0.0));
 
   vec3 pc = clamp(p, 0.0, 1.0);
   vec3 sCurve = pc * pc * (3.0 - 2.0 * pc);
-  if (u_contrast >= 0.0) {
-    p = mix(p, sCurve, u_contrast);
+  if (contrast >= 0.0) {
+    p = mix(p, sCurve, contrast);
   } else {
-    p = mix(p, vec3(0.5), -u_contrast * 0.6);
+    p = mix(p, vec3(0.5), -contrast * 0.6);
   }
   return p;
+}
+
+vec3 tone(vec3 p) {
+  return toneWith(p, u_contrast, u_highlights, u_shadows, u_whites, u_blacks);
 }
 
 float hash(vec2 p) {
@@ -144,10 +163,77 @@ vec3 colorMixer(vec3 p) {
     ds /= sum;
     dl /= sum;
   }
-  hsv.x = fract(hsv.x + dh * gate * 0.083333);               // a full slider is a shift of 30 degrees
+  hsv.x = fract(hsv.x + dh * gate * 0.083333);
   hsv.y = clamp(hsv.y * (1.0 + ds * gate), 0.0, 1.0);
   hsv.z = clamp(hsv.z * (1.0 + dl * gate * 0.6), 0.0, 1.0);
   return hsv2rgb(hsv);
+}
+
+// ---- masks: local edits that only apply where a mask is strong ----
+vec3 localAdjust(vec3 p, vec4 a, vec4 b) {
+  vec3 lin = srgbToLinear(clamp(p, 0.0, 1.0));
+  vec3 gain = vec3(1.0 + 0.30 * b.x, 1.0 - 0.16 * b.y, 1.0 - 0.30 * b.x);
+  gain /= dot(gain, LUMA);
+  lin *= gain * exp2(a.x);
+  vec3 q = clamp(toneWith(linearToSrgb(lin), a.y, a.z, a.w, 0.0, 0.0), 0.0, 1.0);
+  float luma = dot(q, LUMA);
+  float hi = max(q.r, max(q.g, q.b));
+  float lo = min(q.r, min(q.g, q.b));
+  float chroma = (hi - lo) / max(hi, 0.0001);
+  float amt = max(1.0 + b.w + b.z * (1.0 - chroma), 0.0);
+  return mix(vec3(luma), q, amt);
+}
+
+// How strongly mask i applies at a point of the original photo (0 to 1)
+float maskWeight(int i, vec2 uv, vec3 srcColor) {
+  vec4 a = u_mA[i];
+  vec4 g = u_mG[i];
+  vec4 r = u_mR[i];
+  vec2 ts = vec2(textureSize(u_image, 0));
+  vec2 scale = vec2(ts.x / ts.y, 1.0);   // so distances are the same in every direction
+  vec2 pc = uv * scale;
+  int type = int(a.x + 0.5);
+  float m = 1.0;
+
+  if (type == 0) {
+    // linear gradient: full at the start point, fading to nothing at the end point
+    vec2 p1 = g.xy * scale;
+    vec2 d = g.zw * scale - p1;
+    float t = dot(pc - p1, d) / max(dot(d, d), 1.0e-6);
+    m = 1.0 - smoothstep(0.0, 1.0, t);
+  } else if (type == 1) {
+    // radial gradient: an ellipse that fades out towards its edge
+    vec2 p = pc - g.xy * scale;
+    float c = cos(r.x);
+    float s = sin(r.x);
+    vec2 q = vec2(c * p.x + s * p.y, -s * p.x + c * p.y);
+    float e = length(q / max(g.zw, vec2(0.001)));
+    m = 1.0 - smoothstep(1.0 - a.w, 1.0, e);
+  } else if (type == 2) {
+    m = textureLod(u_maskTex, vec3(uv, float(i)), 0.0).r;
+  }
+  if (a.y > 0.5) m = 1.0 - m;
+
+  // limit the mask to a colour range
+  if (r.y > 0.0) {
+    vec3 diff = srcColor - u_mC[i].rgb;
+    float rm = 0.5 * (srcColor.r + u_mC[i].r);
+    float dist = sqrt((2.0 + rm) * diff.r * diff.r + 4.0 * diff.g * diff.g + (3.0 - rm) * diff.b * diff.b) / 3.0;
+    float edge1 = r.y;
+    float edge0 = min(r.y * (1.0 - 0.95 * r.z), edge1 - 0.002);
+    m *= 1.0 - smoothstep(edge0, edge1, dist);
+  }
+
+  // limit the mask to a brightness range
+  vec4 lr = u_mL[i];
+  if (lr.x > 0.5) {
+    float l = dot(srcColor, LUMA);
+    float soft = lr.w * 0.3 + 0.004;
+    float lowSide = lr.y <= 0.001 ? 1.0 : smoothstep(lr.y - soft, lr.y + soft, l);
+    float highSide = lr.z >= 0.999 ? 1.0 : 1.0 - smoothstep(lr.z - soft, lr.z + soft, l);
+    m *= lowSide * highSide;
+  }
+  return m * a.z;
 }
 
 // Finds where a point of the finished picture comes from in the original photo.
@@ -195,7 +281,7 @@ void main() {
   float amount = max(1.0 + u_saturation + u_vibrance * (1.0 - chroma), 0.0);
   p = mix(vec3(luma), p, amount);
 
-    // Colour mixer
+  // Colour mixer
   if (u_mixOn > 0.5) p = colorMixer(clamp(p, 0.0, 1.0));
 
   // Colour grading wheels: tint the shadows, midtones and highlights separately
@@ -217,6 +303,15 @@ void main() {
       texture(u_curve, vec2(t.g, 0.5)).g,
       texture(u_curve, vec2(t.b, 0.5)).b
     );
+  }
+
+  // Local adjustments: each mask blends in its own edits where the mask is strong
+  float viewWeight = 0.0;
+  for (int i = 0; i < 6; i++) {
+    if (i >= u_maskCount) break;
+    float m = maskWeight(i, srcUv, src);
+    if (float(i) == u_maskView) viewWeight = m;
+    if (m > 0.001) p = mix(p, localAdjust(p, u_mAdjA[i], u_mAdjB[i]), m);
   }
 
   // Sharpening: add back the difference between each pixel and the average of its neighbours
@@ -252,6 +347,8 @@ void main() {
   }
 
   p = clamp(p, 0.0, 1.0);
+  // While looking at a mask, paint it red
+  if (u_maskView >= 0.0) p = mix(p, vec3(0.96, 0.22, 0.28), viewWeight * 0.6);
   // While cropping, the empty corners of a tilted photo show as dark
   if (!inside && u_showFrame > 0.5) p = vec3(0.035, 0.05, 0.05);
   outColor = vec4(p, 1.0);
@@ -260,6 +357,7 @@ void main() {
 const UNIFORM_NAMES = [
   "u_image",
   "u_curve",
+  "u_maskTex",
   "u_curveOn",
   "u_exposure",
   "u_contrast",
@@ -274,6 +372,10 @@ const UNIFORM_NAMES = [
   "u_sharpen",
   "u_vignette",
   "u_grain",
+  "u_mixOn",
+  "u_gradeOn",
+  "u_maskCount",
+  "u_maskView",
   "u_crop",
   "u_angle",
   "u_quarter",
@@ -281,11 +383,26 @@ const UNIFORM_NAMES = [
   "u_oriented",
   "u_outSize",
   "u_showFrame",
-  "u_mixOn",
-  "u_gradeOn",
 ] as const;
 
 type UniformName = (typeof UNIFORM_NAMES)[number];
+
+const ARRAY_UNIFORMS = {
+  mixH: "u_mixH[0]",
+  mixS: "u_mixS[0]",
+  mixL: "u_mixL[0]",
+  wheelColor: "u_wheelColor[0]",
+  wheelLum: "u_wheelLum[0]",
+  mA: "u_mA[0]",
+  mG: "u_mG[0]",
+  mR: "u_mR[0]",
+  mC: "u_mC[0]",
+  mL: "u_mL[0]",
+  mAdjA: "u_mAdjA[0]",
+  mAdjB: "u_mAdjB[0]",
+} as const;
+
+type ArrayName = keyof typeof ARRAY_UNIFORMS;
 
 function compile(
   gl: WebGL2RenderingContext,
@@ -312,21 +429,19 @@ export class DevelopRenderer {
   private readonly program: WebGLProgram;
   private readonly texture: WebGLTexture;
   private readonly uniforms: Record<UniformName, WebGLUniformLocation | null>;
+  private readonly arrays: Record<ArrayName, WebGLUniformLocation | null>;
   private readonly scopeTexture: WebGLTexture;
   private readonly scopeFbo: WebGLFramebuffer;
   private readonly scopeWidth: number;
   private readonly scopeHeight: number;
   private readonly scopePixels: Uint8Array;
   private readonly curveTexture: WebGLTexture;
+  private readonly maskTextures: MaskTextures;
   private curveRef: CurveSet = DEFAULT_CURVES;
   private thumbTexture: WebGLTexture | null = null;
   private thumbFbo: WebGLFramebuffer | null = null;
   private thumbWidth = 0;
   private thumbHeight = 0;
-  private readonly arrayUniforms: Record<
-    "mixH" | "mixS" | "mixL" | "wheelColor" | "wheelLum",
-    WebGLUniformLocation | null
-  >;
 
   constructor(canvas: HTMLCanvasElement, image: ImageBitmap) {
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
@@ -362,14 +477,12 @@ export class DevelopRenderer {
     this.uniforms = Object.fromEntries(
       UNIFORM_NAMES.map((name) => [name, gl.getUniformLocation(program, name)]),
     ) as Record<UniformName, WebGLUniformLocation | null>;
-
-    this.arrayUniforms = {
-      mixH: gl.getUniformLocation(program, "u_mixH[0]"),
-      mixS: gl.getUniformLocation(program, "u_mixS[0]"),
-      mixL: gl.getUniformLocation(program, "u_mixL[0]"),
-      wheelColor: gl.getUniformLocation(program, "u_wheelColor[0]"),
-      wheelLum: gl.getUniformLocation(program, "u_wheelLum[0]"),
-    };
+    this.arrays = Object.fromEntries(
+      (Object.keys(ARRAY_UNIFORMS) as ArrayName[]).map((key) => [
+        key,
+        gl.getUniformLocation(program, ARRAY_UNIFORMS[key]),
+      ]),
+    ) as Record<ArrayName, WebGLUniformLocation | null>;
 
     // The photo itself, with mipmaps so the small scope copy is sampled smoothly
     const texture = gl.createTexture();
@@ -450,6 +563,9 @@ export class DevelopRenderer {
       buildLut(DEFAULT_CURVES),
     );
     this.curveTexture = curveTexture;
+
+    // Painted brush masks
+    this.maskTextures = new MaskTextures(gl, image.width, image.height);
   }
 
   /** The size of the finished picture: the crop, or the whole straightened frame while cropping. */
@@ -471,6 +587,7 @@ export class DevelopRenderer {
     target: Size,
     out: Size,
     frame: boolean,
+    maskView: string | null,
   ): void {
     const { gl, uniforms } = this;
     gl.viewport(0, 0, target.width, target.height);
@@ -492,20 +609,21 @@ export class DevelopRenderer {
     gl.uniform1f(uniforms.u_sharpen, settings.sharpen / 100);
     gl.uniform1f(uniforms.u_vignette, settings.vignette / 100);
     gl.uniform1f(uniforms.u_grain, settings.grain / 100);
+
     const { grading, mixer } = settings;
     const mixOn = !mixerIsIdentity(mixer);
     gl.uniform1f(uniforms.u_mixOn, mixOn ? 1 : 0);
     if (mixOn) {
       gl.uniform1fv(
-        this.arrayUniforms.mixH,
+        this.arrays.mixH,
         Float32Array.from(mixer.hue, (value) => value / 100),
       );
       gl.uniform1fv(
-        this.arrayUniforms.mixS,
+        this.arrays.mixS,
         Float32Array.from(mixer.sat, (value) => value / 100),
       );
       gl.uniform1fv(
-        this.arrayUniforms.mixL,
+        this.arrays.mixL,
         Float32Array.from(mixer.lum, (value) => value / 100),
       );
     }
@@ -513,8 +631,8 @@ export class DevelopRenderer {
     gl.uniform1f(uniforms.u_gradeOn, gradeOn ? 1 : 0);
     if (gradeOn) {
       const wheels = wheelUniforms(grading);
-      gl.uniform3fv(this.arrayUniforms.wheelColor, wheels.colors);
-      gl.uniform1fv(this.arrayUniforms.wheelLum, wheels.lums);
+      gl.uniform3fv(this.arrays.wheelColor, wheels.colors);
+      gl.uniform1fv(this.arrays.wheelLum, wheels.lums);
     }
 
     const { crop } = settings;
@@ -549,6 +667,28 @@ export class DevelopRenderer {
       uniforms.u_curveOn,
       curvesAreIdentity(settings.curves) ? 0 : 1,
     );
+
+    // Masks
+    const active = activeMasks(settings.masks);
+    this.maskTextures.sync(active);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.maskTextures.texture);
+    gl.uniform1i(uniforms.u_maskTex, 2);
+    gl.uniform1i(uniforms.u_maskCount, active.length);
+    gl.uniform1f(
+      uniforms.u_maskView,
+      maskView === null ? -1 : active.findIndex((mask) => mask.id === maskView),
+    );
+    if (active.length > 0) {
+      const data = maskUniforms(active);
+      gl.uniform4fv(this.arrays.mA, data.a);
+      gl.uniform4fv(this.arrays.mG, data.g);
+      gl.uniform4fv(this.arrays.mR, data.r);
+      gl.uniform4fv(this.arrays.mC, data.c);
+      gl.uniform4fv(this.arrays.mL, data.l);
+      gl.uniform4fv(this.arrays.mAdjA, data.adjA);
+      gl.uniform4fv(this.arrays.mAdjB, data.adjB);
+    }
     gl.activeTexture(gl.TEXTURE0);
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -562,7 +702,7 @@ export class DevelopRenderer {
       this.canvas.height = out.height;
     }
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
-    this.draw(settings, out, out, frame);
+    this.draw(settings, out, out, frame, options.maskView ?? null);
   }
 
   /** Renders a small copy of the edited photo and counts its pixels for the histogram and waveform. */
@@ -574,6 +714,7 @@ export class DevelopRenderer {
       { width: this.scopeWidth, height: this.scopeHeight },
       this.outputSize(settings, false),
       false,
+      null,
     );
     gl.readPixels(
       0,
@@ -634,7 +775,7 @@ export class DevelopRenderer {
       0,
     );
 
-    this.draw(settings, { width, height }, out, false);
+    this.draw(settings, { width, height }, out, false, null);
 
     const pixels = new Uint8Array(width * height * 4);
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
@@ -655,6 +796,7 @@ export class DevelopRenderer {
   dispose(): void {
     if (this.thumbFbo) this.gl.deleteFramebuffer(this.thumbFbo);
     if (this.thumbTexture) this.gl.deleteTexture(this.thumbTexture);
+    this.maskTextures.dispose();
     this.gl.deleteFramebuffer(this.scopeFbo);
     this.gl.deleteTexture(this.scopeTexture);
     this.gl.deleteTexture(this.curveTexture);

@@ -7,6 +7,7 @@ import { useToastStore } from "./toastStore";
 import type { CropSettings } from "../develop/geometry";
 import { DEFAULT_GRADING, DEFAULT_MIXER } from "../develop/grading";
 import type { Grade, GradeRange, MixKind } from "../develop/grading";
+import type { Mask } from "../develop/masks";
 
 const SAVE_DELAY_MS = 700;
 const GROUP_WINDOW_MS = 600;
@@ -47,6 +48,15 @@ interface DevelopState {
   undo: () => void;
   redo: () => void;
   flush: () => Promise<void>;
+  setMask: (
+    id: string,
+    update: (mask: Mask) => Mask,
+    key: string,
+    options?: { discrete?: boolean; sticky?: boolean },
+  ) => void;
+  addMask: (mask: Mask) => void;
+  removeMask: (id: string) => void;
+  endGroup: () => void;
 }
 
 export const useDevelopStore = create<DevelopState>((set, get) => {
@@ -178,6 +188,54 @@ export const useDevelopStore = create<DevelopState>((set, get) => {
         settings: { ...state.settings, mixer: DEFAULT_MIXER },
       }));
       schedule();
+    },
+
+    setMask: (id, update, key, options = {}) => {
+      // `sticky` keeps a long drag or a brush stroke as one undo step however slowly it goes
+      const group = `mask:${id}:${key}`;
+      const now = Date.now();
+      if (
+        options.discrete ||
+        group !== lastKey ||
+        (!options.sticky && now - lastChange > GROUP_WINDOW_MS)
+      )
+        remember();
+      lastKey = options.discrete ? null : group;
+      lastChange = now;
+      set((state) => ({
+        settings: {
+          ...state.settings,
+          masks: state.settings.masks.map((mask) =>
+            mask.id === id ? update(mask) : mask,
+          ),
+        },
+      }));
+      schedule();
+    },
+
+    addMask: (mask) => {
+      lastKey = null;
+      remember();
+      set((state) => ({
+        settings: { ...state.settings, masks: [...state.settings.masks, mask] },
+      }));
+      schedule();
+    },
+
+    removeMask: (id) => {
+      lastKey = null;
+      remember();
+      set((state) => ({
+        settings: {
+          ...state.settings,
+          masks: state.settings.masks.filter((mask) => mask.id !== id),
+        },
+      }));
+      schedule();
+    },
+
+    endGroup: () => {
+      lastKey = null;
     },
 
     resetKey: (key) => {
