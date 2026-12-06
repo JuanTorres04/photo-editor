@@ -1,23 +1,37 @@
-import { useEffect, useRef, useState } from "react";
-import type {
-  ChangeEvent,
-  CSSProperties,
-  DragEvent,
-  KeyboardEvent,
-} from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ChangeEvent, CSSProperties, DragEvent, MouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { AmbientScene } from "../components/AmbientScene";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { FilterBar } from "../components/FilterBar";
 import { ImportPanel } from "../components/ImportPanel";
 import { PhotoTile } from "../components/PhotoTile";
+import type { SelectMode } from "../components/PhotoTile";
+import { SelectionBar } from "../components/SelectionBar";
 import { WaterfallScene } from "../components/WaterfallScene";
+import { lookOnly } from "../develop/looks";
+import { pasteLook } from "../lib/batch";
+import { loadEdit } from "../lib/edits";
 import { getErrorMessage } from "../lib/errors";
+import {
+  LABELS,
+  commonValue,
+  filterAndSort,
+  flagOf,
+  labelOf,
+} from "../lib/gallery";
+import type { ColorLabel, Flag, PhotoMeta } from "../lib/gallery";
 import { MAX_PHOTOS } from "../lib/photos";
 import { useAuthStore } from "../store/authStore";
+import { useClipboardStore } from "../store/clipboardStore";
 import { useLibraryStore } from "../store/libraryStore";
+import { useLibraryViewStore } from "../store/libraryViewStore";
 import { useToastStore } from "../store/toastStore";
 
 const URL_REFRESH_MS = 50 * 60 * 1000;
+const LABEL_KEYS: Record<string, ColorLabel> = Object.fromEntries(
+  LABELS.filter((item) => item.key !== "").map((item) => [item.key, item.id]),
+);
 
 function greeting(): string {
   const hour = new Date().getHours();
@@ -27,6 +41,23 @@ function greeting(): string {
   return "Good evening";
 }
 
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (
+    target.isContentEditable ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  )
+    return true;
+  return (
+    target instanceof HTMLInputElement &&
+    target.type !== "range" &&
+    target.type !== "checkbox"
+  );
+}
+
+const count = (n: number): string => `${n} ${n === 1 ? "photo" : "photos"}`;
+
 export function LibraryPage() {
   const user = useAuthStore((state) => state.user);
   const navigate = useNavigate();
@@ -34,25 +65,60 @@ export function LibraryPage() {
   const urls = useLibraryStore((state) => state.urls);
   const status = useLibraryStore((state) => state.status);
   const error = useLibraryStore((state) => state.error);
-  const selectedId = useLibraryStore((state) => state.selectedId);
+  const selectedIds = useLibraryStore((state) => state.selectedIds);
   const imports = useLibraryStore((state) => state.imports);
   const importing = useLibraryStore((state) => state.importing);
   const load = useLibraryStore((state) => state.load);
   const refreshUrls = useLibraryStore((state) => state.refreshUrls);
-  const select = useLibraryStore((state) => state.select);
+  const selectOnly = useLibraryStore((state) => state.selectOnly);
+  const toggleSelect = useLibraryStore((state) => state.toggleSelect);
+  const selectRange = useLibraryStore((state) => state.selectRange);
+  const selectMany = useLibraryStore((state) => state.selectMany);
+  const keepSelected = useLibraryStore((state) => state.keepSelected);
+  const clearSelection = useLibraryStore((state) => state.clearSelection);
   const importFiles = useLibraryStore((state) => state.importFiles);
-  const remove = useLibraryStore((state) => state.remove);
+  const updateMeta = useLibraryStore((state) => state.updateMeta);
+  const removeMany = useLibraryStore((state) => state.removeMany);
   const dismissImports = useLibraryStore((state) => state.dismissImports);
+
+  const search = useLibraryViewStore((state) => state.search);
+  const minRating = useLibraryViewStore((state) => state.minRating);
+  const flag = useLibraryViewStore((state) => state.flag);
+  const labels = useLibraryViewStore((state) => state.labels);
+  const sort = useLibraryViewStore((state) => state.sort);
+  const tileSize = useLibraryViewStore((state) => state.tileSize);
+  const clearFilters = useLibraryViewStore((state) => state.clearFilters);
+
+  const copied = useClipboardStore((state) => state.copied);
+  const copiedFrom = useClipboardStore((state) => state.from);
+  const copyLook = useClipboardStore((state) => state.copy);
   const push = useToastStore((state) => state.push);
 
   const fileInput = useRef<HTMLInputElement>(null);
-  const [tileSize, setTileSize] = useState(200);
+  const keyHandler = useRef<(event: KeyboardEvent) => void>(() => undefined);
   const [dragging, setDragging] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [confirmKind, setConfirmKind] = useState<"delete" | "paste" | null>(
+    null,
+  );
+  const [working, setWorking] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
 
   const userId = user?.id;
-  const selected = photos.find((photo) => photo.id === selectedId) ?? null;
+
+  const filters = useMemo(
+    () => ({ search, minRating, flag, labels }),
+    [search, minRating, flag, labels],
+  );
+  const visible = useMemo(
+    () => filterAndSort(photos, filters, sort),
+    [photos, filters, sort],
+  );
+  const visibleIds = useMemo(() => visible.map((photo) => photo.id), [visible]);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedPhotos = useMemo(
+    () => visible.filter((photo) => selectedSet.has(photo.id)),
+    [visible, selectedSet],
+  );
 
   useEffect(() => {
     if (userId) void load(userId);
@@ -63,6 +129,11 @@ export function LibraryPage() {
     const timer = window.setInterval(() => void refreshUrls(), URL_REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [refreshUrls]);
+
+  // Photos hidden by a filter are never part of the selection
+  useEffect(() => {
+    keepSelected(visibleIds);
+  }, [visibleIds, keepSelected]);
 
   const startImport = (files: File[]) => {
     if (!userId || importing || files.length === 0) return;
@@ -91,26 +162,179 @@ export function LibraryPage() {
     startImport(Array.from(event.dataTransfer.files));
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Delete" && selected) setConfirmOpen(true);
+  const handleSelect = (id: string, mode: SelectMode) => {
+    if (mode === "toggle") toggleSelect(id);
+    else if (mode === "range") selectRange(id, visibleIds);
+    else selectOnly(id);
   };
 
-  const handleDelete = async () => {
-    if (!selected) return;
-    setDeleting(true);
+  // clicking the empty space around the photos clears the selection
+  const handleWrapClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!(event.target as HTMLElement).closest(".tile")) clearSelection();
+  };
+
+  const applyMeta = async (patch: Partial<PhotoMeta>, message: string) => {
+    const ids = selectedPhotos.map((photo) => photo.id);
+    if (ids.length === 0) return;
     try {
-      await remove(selected);
-      push("Photo deleted.", "success");
-      setConfirmOpen(false);
+      await updateMeta(ids, patch);
+      setAnnouncement(message);
     } catch (err) {
       push(getErrorMessage(err));
-    } finally {
-      setDeleting(false);
     }
   };
 
+  const rate = (value: number) => {
+    const n = selectedPhotos.length;
+    void applyMeta(
+      { rating: value },
+      value === 0
+        ? `Removed the rating from ${count(n)}.`
+        : `Rated ${count(n)} ${value} ${value === 1 ? "star" : "stars"}.`,
+    );
+  };
+
+  const setFlag = (target: Flag) => {
+    // choosing the flag every selected photo already has takes it away
+    const next =
+      target !== "none" && commonValue(selectedPhotos, flagOf) === target
+        ? "none"
+        : target;
+    const n = selectedPhotos.length;
+    void applyMeta(
+      { flag: next },
+      next === "none"
+        ? `Cleared the flag on ${count(n)}.`
+        : `Marked ${count(n)} as ${next === "pick" ? "picked" : "rejected"}.`,
+    );
+  };
+
+  const setLabel = (target: ColorLabel) => {
+    const next =
+      target !== "none" && commonValue(selectedPhotos, labelOf) === target
+        ? "none"
+        : target;
+    const n = selectedPhotos.length;
+    void applyMeta(
+      { color_label: next },
+      next === "none"
+        ? `Removed the label from ${count(n)}.`
+        : `Gave ${count(n)} the ${next} label.`,
+    );
+  };
+
+  const openDevelop = () => {
+    if (selectedPhotos.length === 1)
+      navigate(`/develop/${selectedPhotos[0].id}`);
+  };
+
+  const copyEdit = async () => {
+    const photo = selectedPhotos[0];
+    if (selectedPhotos.length !== 1 || !photo) return;
+    try {
+      const settings = await loadEdit(photo.id);
+      copyLook(lookOnly(settings), photo.title || "Untitled photo");
+      push(
+        "Edit copied. Select other photos and choose Paste edit.",
+        "success",
+      );
+    } catch (err) {
+      push(getErrorMessage(err));
+    }
+  };
+
+  const runConfirmed = async () => {
+    const kind = confirmKind;
+    if (!kind || selectedPhotos.length === 0) {
+      setConfirmKind(null);
+      return;
+    }
+    setWorking(true);
+    try {
+      if (kind === "delete") {
+        const total = selectedPhotos.length;
+        const failed = await removeMany(selectedPhotos);
+        if (failed === 0)
+          push(
+            total === 1 ? "Photo deleted." : `${total} photos deleted.`,
+            "success",
+          );
+        else
+          push(
+            `${total - failed} deleted, but ${failed} couldn't be deleted. Try again.`,
+          );
+      } else if (copied) {
+        const { done, failed } = await pasteLook(
+          selectedPhotos.map((photo) => photo.id),
+          copied,
+        );
+        if (failed === 0)
+          push(`Pasted the edit onto ${count(done)}.`, "success");
+        else
+          push(`Pasted onto ${count(done)}, but ${failed} failed. Try again.`);
+      }
+    } finally {
+      setWorking(false);
+      setConfirmKind(null);
+    }
+  };
+
+  // Keyboard shortcuts. The handler is kept fresh after every render, and listens on the whole window.
+  useEffect(() => {
+    keyHandler.current = (event: KeyboardEvent) => {
+      if (confirmKind !== null || working || isTyping(event.target)) return;
+      const modifier = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+
+      if (modifier && key === "a") {
+        event.preventDefault();
+        selectMany(visibleIds);
+        return;
+      }
+      if (modifier || event.altKey) return;
+      if (event.key === "Escape") {
+        clearSelection();
+        return;
+      }
+      if (selectedPhotos.length === 0) return;
+
+      if (event.key === "Delete") {
+        setConfirmKind("delete");
+      } else if (/^[0-5]$/.test(event.key)) {
+        const value = Number(event.key);
+        rate(
+          value > 0 &&
+            commonValue(selectedPhotos, (photo) => photo.rating) === value
+            ? 0
+            : value,
+        );
+      } else if (key === "p") {
+        setFlag("pick");
+      } else if (key === "x") {
+        setFlag("reject");
+      } else if (key === "u") {
+        setFlag("none");
+      } else if (LABEL_KEYS[event.key]) {
+        setLabel(LABEL_KEYS[event.key]);
+      } else if (key === "d") {
+        openDevelop();
+      } else {
+        return;
+      }
+      event.preventDefault();
+    };
+  });
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => keyHandler.current(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
+
   const openPicker = () => fileInput.current?.click();
-  const gridStyle = { "--tile": `${tileSize}px` } as CSSProperties;
+  const gridStyle = {
+    "--tile": `${Math.min(360, Math.max(120, tileSize))}px`,
+  } as CSSProperties;
   const showSkeleton = status === "loading" && photos.length === 0;
 
   let subtitle = "";
@@ -118,8 +342,22 @@ export function LibraryPage() {
     subtitle =
       photos.length === 0
         ? "Import your first photo to begin."
-        : `${photos.length} ${photos.length === 1 ? "photo" : "photos"} ready to edit`;
+        : `${count(photos.length)} ready to edit`;
   }
+
+  const n = selectedPhotos.length;
+  const confirmTitle =
+    confirmKind === "paste"
+      ? `Paste this edit onto ${count(n)}?`
+      : n === 1
+        ? "Delete this photo?"
+        : `Delete ${n} photos?`;
+  const confirmMessage =
+    confirmKind === "paste"
+      ? `The sliders, curves, color grading, and effects on ${n === 1 ? "this photo" : "these photos"} will be replaced with the edit copied from "${copiedFrom || "another photo"}". Crops and masks are kept. This can't be undone.`
+      : n === 1
+        ? `"${selectedPhotos[0]?.title || "Untitled photo"}" and all of its edits will be permanently deleted.`
+        : `These ${n} photos and all of their edits will be permanently deleted.`;
 
   return (
     <div
@@ -127,7 +365,6 @@ export function LibraryPage() {
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      onKeyDown={handleKeyDown}
     >
       <AmbientScene className="ambient" />
 
@@ -146,56 +383,61 @@ export function LibraryPage() {
           <h1>Library</h1>
           <p className="lib-sub">{subtitle}</p>
         </div>
-        {status === "ready" && (
-          <div className="quota">
-            <span className="quota-text">
-              <strong>{photos.length}</strong> of {MAX_PHOTOS} photos
-            </span>
-            <div
-              className="quota-bar"
-              role="progressbar"
-              aria-label="Photos used"
-              aria-valuemin={0}
-              aria-valuemax={MAX_PHOTOS}
-              aria-valuenow={photos.length}
-            >
-              <span
-                style={{ width: `${(photos.length / MAX_PHOTOS) * 100}%` }}
-              />
+        <div className="lib-hero-side">
+          {status === "ready" && (
+            <div className="quota">
+              <span className="quota-text">
+                <strong>{photos.length}</strong> of {MAX_PHOTOS} photos
+              </span>
+              <div
+                className="quota-bar"
+                role="progressbar"
+                aria-label="Photos used"
+                aria-valuemin={0}
+                aria-valuemax={MAX_PHOTOS}
+                aria-valuenow={photos.length}
+              >
+                <span
+                  style={{ width: `${(photos.length / MAX_PHOTOS) * 100}%` }}
+                />
+              </div>
             </div>
-          </div>
-        )}
+          )}
+          <button className="primary" disabled={importing} onClick={openPicker}>
+            {importing ? "Importing..." : "Import photos"}
+          </button>
+        </div>
       </header>
 
-      <div className="lib-toolbar">
-        <span className="lib-spacer" />
-        <div className="tile-size">
-          <label htmlFor="tile-size">Size</label>
-          <input
-            id="tile-size"
-            type="range"
-            min={120}
-            max={360}
-            step={10}
-            value={tileSize}
-            onChange={(e) => setTileSize(Number(e.target.value))}
-          />
-        </div>
-        <button
-          disabled={!selected}
-          onClick={() => selected && navigate(`/develop/${selected.id}`)}
-        >
-          Develop
-        </button>
-        <button disabled={!selected} onClick={() => setConfirmOpen(true)}>
-          Delete
-        </button>
-        <button className="primary" disabled={importing} onClick={openPicker}>
-          {importing ? "Importing..." : "Import photos"}
-        </button>
-      </div>
+      <FilterBar shown={visible.length} total={photos.length} />
+      <SelectionBar
+        selected={selectedPhotos}
+        hasClipboard={copied !== null}
+        busy={working}
+        onRate={rate}
+        onFlag={setFlag}
+        onLabel={setLabel}
+        onDevelop={openDevelop}
+        onCopyEdit={() => void copyEdit()}
+        onPasteEdit={() => setConfirmKind("paste")}
+        onDelete={() => setConfirmKind("delete")}
+        onClear={clearSelection}
+      />
+      <details className="lib-help">
+        <summary>Keyboard shortcuts</summary>
+        <p>
+          Click selects, Ctrl or Cmd+click adds a photo, Shift+click selects a
+          range, and Ctrl+A selects everything shown. Press 0 to 5 to rate, P to
+          pick, X to reject, U to unflag, 6 to 9 for red, yellow, green, and
+          blue labels, D to open the editor, Delete to remove, and Esc to clear.
+          Press the same key again to undo it.
+        </p>
+      </details>
+      <p className="visually-hidden" role="status">
+        {announcement}
+      </p>
 
-      <div className="grid-wrap">
+      <div className="grid-wrap" onClick={handleWrapClick}>
         {showSkeleton && (
           <div
             className="grid"
@@ -233,15 +475,23 @@ export function LibraryPage() {
           </div>
         )}
 
-        {photos.length > 0 && (
+        {status === "ready" && photos.length > 0 && visible.length === 0 && (
+          <div className="state-card">
+            <h2>No photos match</h2>
+            <p>Try fewer filters, or clear them to see everything.</p>
+            <button onClick={clearFilters}>Clear filters</button>
+          </div>
+        )}
+
+        {visible.length > 0 && (
           <div className="grid" style={gridStyle}>
-            {photos.map((photo) => (
+            {visible.map((photo) => (
               <PhotoTile
                 key={photo.id}
                 photo={photo}
                 url={urls[photo.id]}
-                selected={photo.id === selectedId}
-                onSelect={select}
+                selected={selectedSet.has(photo.id)}
+                onSelect={handleSelect}
                 onOpen={(id) => navigate(`/develop/${id}`)}
               />
             ))}
@@ -258,13 +508,15 @@ export function LibraryPage() {
       />
 
       <ConfirmDialog
-        open={confirmOpen}
-        title="Delete this photo?"
-        message={`"${selected?.title || "Untitled photo"}" and all of its edits will be permanently deleted.`}
-        confirmLabel="Delete"
-        busy={deleting}
-        onConfirm={() => void handleDelete()}
-        onCancel={() => setConfirmOpen(false)}
+        open={confirmKind !== null}
+        title={confirmTitle}
+        message={confirmMessage}
+        confirmLabel={confirmKind === "paste" ? "Paste edit" : "Delete"}
+        busyLabel={confirmKind === "paste" ? "Pasting..." : "Deleting..."}
+        danger={confirmKind !== "paste"}
+        busy={working}
+        onConfirm={() => void runConfirmed()}
+        onCancel={() => setConfirmKind(null)}
       />
     </div>
   );

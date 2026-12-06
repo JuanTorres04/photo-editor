@@ -1,6 +1,7 @@
 import type { Database } from "../types/database";
 import { MIME_BY_KIND, processImage } from "./images";
 import { supabase } from "./supabase";
+import type { PhotoMeta } from "./gallery";
 
 export type Photo = Database["public"]["Tables"]["photos"]["Row"];
 
@@ -128,4 +129,14 @@ export async function downloadOriginal(photo: Photo): Promise<Blob> {
     .download(photo.original_path);
   if (error) throw error;
   return data;
+}
+
+/** Saves a rating, flag, or colour label on several photos in one request. */
+export async function updatePhotos(
+  ids: string[],
+  patch: Partial<PhotoMeta>,
+): Promise<void> {
+  if (ids.length === 0) return;
+  const { error } = await supabase.from("photos").update(patch).in("id", ids);
+  if (error) throw error;
 }

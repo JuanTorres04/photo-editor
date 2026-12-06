@@ -2025,3 +2025,221 @@ body:has(.develop) {
   stroke: #fff;
   stroke-width: 1.4;
 }
+
+/* ---------- library organization: ratings, flags, labels, filters, selection ---------- */
+.lib-hero-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.lib-filters,
+.lib-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 1rem;
+  box-sizing: border-box;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 0.55rem 1rem;
+  background: rgba(7, 15, 14, 0.72);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.lib-selection {
+  gap: 0.5rem 0.9rem;
+  background: rgba(14, 25, 23, 0.8);
+}
+.lib-filters input[type="search"] {
+  width: 180px;
+  padding: 0.4rem 0.7rem;
+}
+.lib-filters select {
+  padding: 0.35rem 0.5rem;
+}
+.filter-hint {
+  margin-left: -0.5rem;
+  font-size: 0.75rem;
+  color: var(--text-faint);
+}
+.filter-spacer {
+  flex: 1;
+}
+.filter-count {
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.rating-control {
+  display: inline-flex;
+  gap: 1px;
+}
+.star-btn {
+  padding: 0.1rem 0.12rem;
+  line-height: 1;
+  background: transparent;
+  border-color: transparent;
+}
+.star {
+  font-size: 1.15rem;
+  color: var(--line-strong);
+  transition: color 0.12s;
+}
+.star.on {
+  color: var(--c-firefly);
+}
+.star-btn:hover:not(:disabled) .star {
+  color: var(--c-firefly);
+}
+
+.seg-group {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+.seg-group .seg {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.78rem;
+}
+
+.label-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.label-chip {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--chip, transparent);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.label-chip[aria-pressed="true"] {
+  border-color: #fff;
+}
+.label-chip.none {
+  display: grid;
+  place-items: center;
+  font-size: 0.65rem;
+  color: var(--text-dim);
+  background: var(--panel-3);
+  box-shadow: none;
+}
+.label-chip:disabled {
+  opacity: 0.4;
+}
+
+.sel-count {
+  min-width: 8.5rem;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.sel-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 0.9rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.sel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+.sel-actions button {
+  padding: 0.3rem 0.65rem;
+  font-size: 0.8rem;
+}
+
+.lib-help {
+  box-sizing: border-box;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 0.4rem 1rem 0;
+  font-size: 0.78rem;
+  color: var(--text-faint);
+}
+.lib-help summary {
+  cursor: pointer;
+}
+.lib-help p {
+  margin: 0.4rem 0 0;
+  line-height: 1.6;
+}
+
+/* what shows on each thumbnail */
+.tile {
+  position: relative;
+  overflow: hidden;
+}
+.tile-badges {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  pointer-events: none;
+}
+.tile-flag {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(7, 15, 14, 0.8);
+}
+.tile-flag.pick {
+  color: var(--c-fern);
+}
+.tile-flag.reject {
+  color: var(--danger);
+}
+.tile-stars {
+  padding: 0.05rem 0.45rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.05em;
+  color: var(--c-firefly);
+  background: rgba(7, 15, 14, 0.8);
+  border-radius: 999px;
+}
+.tile-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  height: 5px;
+  background: var(--chip);
+  pointer-events: none;
+}
+.tile-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.tile.rejected img,
+.tile.rejected img.loaded {
+  opacity: 0.38;
+  filter: grayscale(0.7);
+}
