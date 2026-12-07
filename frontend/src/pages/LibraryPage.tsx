@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties, DragEvent, MouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import { AlbumBar } from "../components/AlbumBar";
 import { AmbientScene } from "../components/AmbientScene";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { FilterBar } from "../components/FilterBar";
 import { ImportPanel } from "../components/ImportPanel";
+import { OrganizePanel } from "../components/OrganizePanel";
 import { PhotoTile } from "../components/PhotoTile";
 import type { SelectMode } from "../components/PhotoTile";
 import { SelectionBar } from "../components/SelectionBar";
@@ -15,6 +17,7 @@ import { loadEdit } from "../lib/edits";
 import { getErrorMessage } from "../lib/errors";
 import {
   LABELS,
+  buildLinkMaps,
   commonValue,
   filterAndSort,
   flagOf,
@@ -26,6 +29,7 @@ import { useAuthStore } from "../store/authStore";
 import { useClipboardStore } from "../store/clipboardStore";
 import { useLibraryStore } from "../store/libraryStore";
 import { useLibraryViewStore } from "../store/libraryViewStore";
+import { useOrganizeStore } from "../store/organizeStore";
 import { useToastStore } from "../store/toastStore";
 
 const URL_REFRESH_MS = 50 * 60 * 1000;
@@ -81,13 +85,24 @@ export function LibraryPage() {
   const removeMany = useLibraryStore((state) => state.removeMany);
   const dismissImports = useLibraryStore((state) => state.dismissImports);
 
+  const organizeStatus = useOrganizeStore((state) => state.status);
+  const albums = useOrganizeStore((state) => state.albums);
+  const tags = useOrganizeStore((state) => state.tags);
+  const albumLinks = useOrganizeStore((state) => state.albumLinks);
+  const tagLinks = useOrganizeStore((state) => state.tagLinks);
+  const loadOrganize = useOrganizeStore((state) => state.load);
+  const forgetPhotos = useOrganizeStore((state) => state.forgetPhotos);
+
   const search = useLibraryViewStore((state) => state.search);
   const minRating = useLibraryViewStore((state) => state.minRating);
   const flag = useLibraryViewStore((state) => state.flag);
   const labels = useLibraryViewStore((state) => state.labels);
+  const albumId = useLibraryViewStore((state) => state.albumId);
+  const tagIds = useLibraryViewStore((state) => state.tagIds);
   const sort = useLibraryViewStore((state) => state.sort);
   const tileSize = useLibraryViewStore((state) => state.tileSize);
   const clearFilters = useLibraryViewStore((state) => state.clearFilters);
+  const reconcile = useLibraryViewStore((state) => state.reconcile);
 
   const copied = useClipboardStore((state) => state.copied);
   const copiedFrom = useClipboardStore((state) => state.from);
@@ -105,24 +120,38 @@ export function LibraryPage() {
 
   const userId = user?.id;
 
+  const links = useMemo(
+    () => buildLinkMaps(albumLinks, tagLinks),
+    [albumLinks, tagLinks],
+  );
   const filters = useMemo(
-    () => ({ search, minRating, flag, labels }),
-    [search, minRating, flag, labels],
+    () => ({ search, minRating, flag, labels, albumId, tagIds }),
+    [search, minRating, flag, labels, albumId, tagIds],
   );
   const visible = useMemo(
-    () => filterAndSort(photos, filters, sort),
-    [photos, filters, sort],
+    () => filterAndSort(photos, filters, sort, links),
+    [photos, filters, sort, links],
   );
   const visibleIds = useMemo(() => visible.map((photo) => photo.id), [visible]);
+  const photoIdSet = useMemo(
+    () => new Set(photos.map((photo) => photo.id)),
+    [photos],
+  );
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const selectedPhotos = useMemo(
     () => visible.filter((photo) => selectedSet.has(photo.id)),
     [visible, selectedSet],
   );
+  const selectedPhotoIds = useMemo(
+    () => selectedPhotos.map((photo) => photo.id),
+    [selectedPhotos],
+  );
 
   useEffect(() => {
-    if (userId) void load(userId);
-  }, [userId, load]);
+    if (!userId) return;
+    void load(userId);
+    void loadOrganize(userId);
+  }, [userId, load, loadOrganize]);
 
   // Signed thumbnail links expire after an hour, so renew them quietly
   useEffect(() => {
@@ -134,6 +163,16 @@ export function LibraryPage() {
   useEffect(() => {
     keepSelected(visibleIds);
   }, [visibleIds, keepSelected]);
+
+  // An album or tag that was deleted can't stay in the filters
+  useEffect(() => {
+    if (organizeStatus === "ready") {
+      reconcile(
+        albums.map((album) => album.id),
+        tags.map((tag) => tag.id),
+      );
+    }
+  }, [organizeStatus, albums, tags, reconcile]);
 
   const startImport = (files: File[]) => {
     if (!userId || importing || files.length === 0) return;
@@ -252,8 +291,14 @@ export function LibraryPage() {
     setWorking(true);
     try {
       if (kind === "delete") {
-        const total = selectedPhotos.length;
+        const ids = selectedPhotos.map((photo) => photo.id);
+        const total = ids.length;
         const failed = await removeMany(selectedPhotos);
+        // their album and tag links go with them
+        const remaining = new Set(
+          useLibraryStore.getState().photos.map((photo) => photo.id),
+        );
+        forgetPhotos(ids.filter((id) => !remaining.has(id)));
         if (failed === 0)
           push(
             total === 1 ? "Photo deleted." : `${total} photos deleted.`,
@@ -409,6 +454,13 @@ export function LibraryPage() {
         </div>
       </header>
 
+      {photos.length > 0 && (
+        <AlbumBar
+          total={photos.length}
+          photoIds={photoIdSet}
+          selectedIds={selectedPhotoIds}
+        />
+      )}
       <FilterBar shown={visible.length} total={photos.length} />
       <SelectionBar
         selected={selectedPhotos}
@@ -423,6 +475,7 @@ export function LibraryPage() {
         onDelete={() => setConfirmKind("delete")}
         onClear={clearSelection}
       />
+      <OrganizePanel selectedIds={selectedPhotoIds} busy={working} />
       <details className="lib-help">
         <summary>Keyboard shortcuts</summary>
         <p>

@@ -1,8 +1,10 @@
-import { LABELS, SORT_OPTIONS, filtersActive } from "../lib/gallery";
-import type { FlagFilter, SortKey } from "../lib/gallery";
-import { useLibraryViewStore } from "../store/libraryViewStore";
-import { RatingControl } from "./RatingControl";
+import { useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
+import { LABELS, SORT_OPTIONS, filtersActive } from "../lib/gallery";
+import type { FlagFilter } from "../lib/gallery";
+import { useLibraryViewStore } from "../store/libraryViewStore";
+import { useOrganizeStore } from "../store/organizeStore";
+import { RatingControl } from "./RatingControl";
 
 const FLAG_OPTIONS: Array<{ id: FlagFilter; label: string }> = [
   { id: "all", label: "All" },
@@ -21,17 +23,51 @@ export function FilterBar({ shown, total }: FilterBarProps) {
   const minRating = useLibraryViewStore((state) => state.minRating);
   const flag = useLibraryViewStore((state) => state.flag);
   const labels = useLibraryViewStore((state) => state.labels);
+  const albumId = useLibraryViewStore((state) => state.albumId);
+  const tagIds = useLibraryViewStore((state) => state.tagIds);
   const sort = useLibraryViewStore((state) => state.sort);
   const tileSize = useLibraryViewStore((state) => state.tileSize);
   const setSearch = useLibraryViewStore((state) => state.setSearch);
   const setMinRating = useLibraryViewStore((state) => state.setMinRating);
   const setFlag = useLibraryViewStore((state) => state.setFlag);
   const toggleLabel = useLibraryViewStore((state) => state.toggleLabel);
+  const toggleTag = useLibraryViewStore((state) => state.toggleTag);
   const setSort = useLibraryViewStore((state) => state.setSort);
   const setTileSize = useLibraryViewStore((state) => state.setTileSize);
   const clearFilters = useLibraryViewStore((state) => state.clearFilters);
+  const tags = useOrganizeStore((state) => state.tags);
 
-  const active = filtersActive({ search, minRating, flag, labels });
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  const active = filtersActive({
+    search,
+    minRating,
+    flag,
+    labels,
+    albumId,
+    tagIds,
+  });
+
+  // the tag menu closes when you click elsewhere or press Esc
+  useEffect(() => {
+    const close = (event: Event) => {
+      const menu = menuRef.current;
+      if (!menu || !menu.open) return;
+      if (event instanceof KeyboardEvent && event.key !== "Escape") return;
+      if (
+        event instanceof PointerEvent &&
+        event.target instanceof Node &&
+        menu.contains(event.target)
+      )
+        return;
+      menu.open = false;
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, []);
 
   return (
     <div
@@ -87,6 +123,30 @@ export function FilterBar({ shown, total }: FilterBarProps) {
         ))}
       </div>
 
+      {tags.length > 0 && (
+        <details className="tag-filter" ref={menuRef}>
+          <summary>
+            Tags{tagIds.length > 0 ? ` (${tagIds.length})` : ""}
+          </summary>
+          <div
+            className="tag-menu"
+            role="group"
+            aria-label="Show photos that have all of these tags"
+          >
+            {tags.map((tag) => (
+              <label key={tag.id} className="check">
+                <input
+                  type="checkbox"
+                  checked={tagIds.includes(tag.id)}
+                  onChange={() => toggleTag(tag.id)}
+                />
+                {tag.name}
+              </label>
+            ))}
+          </div>
+        </details>
+      )}
+
       {active && (
         <button type="button" className="ghost" onClick={clearFilters}>
           Clear filters
@@ -110,7 +170,7 @@ export function FilterBar({ shown, total }: FilterBarProps) {
           const next = SORT_OPTIONS.find(
             (option) => option.id === event.target.value,
           );
-          if (next) setSort(next.id as SortKey);
+          if (next) setSort(next.id);
         }}
       >
         {SORT_OPTIONS.map((option) => (

@@ -1,3 +1,4 @@
+import type { AlbumLink, TagLink } from "./organize";
 import type { Photo } from "./photos";
 
 export type Flag = "none" | "pick" | "reject";
@@ -54,6 +55,35 @@ export interface Filters {
   minRating: number;
   flag: FlagFilter;
   labels: ActiveLabel[];
+  /** Show only the photos in this album. */
+  albumId: string | null;
+  /** Show only photos that have all of these tags. */
+  tagIds: string[];
+}
+
+/** Which photos are in which album, and which tags each photo has. */
+export interface LinkMaps {
+  albumPhotos: Map<string, Set<string>>;
+  photoTags: Map<string, Set<string>>;
+}
+
+export function buildLinkMaps(
+  albumLinks: AlbumLink[],
+  tagLinks: TagLink[],
+): LinkMaps {
+  const albumPhotos = new Map<string, Set<string>>();
+  for (const link of albumLinks) {
+    const set = albumPhotos.get(link.album_id) ?? new Set<string>();
+    set.add(link.photo_id);
+    albumPhotos.set(link.album_id, set);
+  }
+  const photoTags = new Map<string, Set<string>>();
+  for (const link of tagLinks) {
+    const set = photoTags.get(link.photo_id) ?? new Set<string>();
+    set.add(link.tag_id);
+    photoTags.set(link.photo_id, set);
+  }
+  return { albumPhotos, photoTags };
 }
 
 export function filtersActive(filters: Filters): boolean {
@@ -61,7 +91,9 @@ export function filtersActive(filters: Filters): boolean {
     filters.search.trim() !== "" ||
     filters.minRating > 0 ||
     filters.flag !== "all" ||
-    filters.labels.length > 0
+    filters.labels.length > 0 ||
+    filters.albumId !== null ||
+    filters.tagIds.length > 0
   );
 }
 
@@ -73,8 +105,14 @@ export function filterAndSort(
   photos: Photo[],
   filters: Filters,
   sort: SortKey,
+  links: LinkMaps,
 ): Photo[] {
   const term = filters.search.trim().toLowerCase();
+  const inAlbum =
+    filters.albumId !== null
+      ? links.albumPhotos.get(filters.albumId)
+      : undefined;
+
   const matching = photos.filter((photo) => {
     if (term !== "" && !title(photo).toLowerCase().includes(term)) return false;
     if (photo.rating < filters.minRating) return false;
@@ -82,6 +120,11 @@ export function filterAndSort(
     if (filters.labels.length > 0) {
       const label = labelOf(photo);
       if (label === "none" || !filters.labels.includes(label)) return false;
+    }
+    if (filters.albumId !== null && !inAlbum?.has(photo.id)) return false;
+    if (filters.tagIds.length > 0) {
+      const mine = links.photoTags.get(photo.id);
+      if (!mine || !filters.tagIds.every((id) => mine.has(id))) return false;
     }
     return true;
   });
