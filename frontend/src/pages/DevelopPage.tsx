@@ -40,6 +40,7 @@ import { DEFAULT_BRUSH } from "../develop/masks";
 import type { BrushOptions } from "../develop/masks";
 import { sampleColor } from "../develop/sample";
 import { ShareDialog } from "../components/ShareDialog";
+import { useTitle } from "../lib/useTitle";
 
 type LoadState =
   | { status: "loading" }
@@ -130,6 +131,9 @@ export function DevelopPage() {
 
   const invalidId = !photoId || !UUID.test(photoId);
   const view: LoadState = invalidId ? { status: "missing" } : load;
+  useTitle(
+    view.status === "ready" ? view.photo.title || "Untitled photo" : "Editor",
+  );
   const readyBitmap = view.status === "ready" ? view.bitmap : null;
   const current = view.status === "ready" ? view.photo : null;
   const dirty =

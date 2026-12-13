@@ -6,6 +6,7 @@ import { WaterfallScene } from "../components/WaterfallScene";
 import { APP_NAME } from "../lib/config";
 import { getErrorMessage } from "../lib/errors";
 import { useAuthStore } from "../store/authStore";
+import { useTitle } from "../lib/useTitle";
 
 type Mode = "login" | "register";
 
@@ -19,6 +20,8 @@ export function AuthPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useTitle("Sign in");
 
   if (status === "authenticated") return <Navigate to="/" replace />;
 

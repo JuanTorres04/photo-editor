@@ -31,6 +31,7 @@ import { useLibraryStore } from "../store/libraryStore";
 import { useLibraryViewStore } from "../store/libraryViewStore";
 import { useOrganizeStore } from "../store/organizeStore";
 import { useToastStore } from "../store/toastStore";
+import { useTitle } from "../lib/useTitle";
 
 const URL_REFRESH_MS = 50 * 60 * 1000;
 const LABEL_KEYS: Record<string, ColorLabel> = Object.fromEntries(
@@ -119,6 +120,7 @@ export function LibraryPage() {
   const [announcement, setAnnouncement] = useState("");
 
   const userId = user?.id;
+  useTitle("Library");
 
   const links = useMemo(
     () => buildLinkMaps(albumLinks, tagLinks),

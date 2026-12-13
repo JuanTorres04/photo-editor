@@ -2552,3 +2552,86 @@ body:has(.shared) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------- polish: focus, motion, touch targets, small screens, forced colours ---------- */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.label-chip {
+  width: 24px;
+  height: 24px;
+}
+.star-btn {
+  min-width: 24px;
+  min-height: 28px;
+}
+.adjust-reset,
+.preset-delete,
+.tag-chip button,
+.mask-row button.small {
+  min-width: 24px;
+  min-height: 24px;
+}
+
+@media (max-width: 640px) {
+  .lib-hero,
+  .albums,
+  .lib-filters,
+  .lib-selection,
+  .lib-organize {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+  .lib-filters input[type="search"] {
+    flex: 1 1 100%;
+    width: auto;
+  }
+  .filter-spacer {
+    display: none;
+  }
+  .sel-actions {
+    margin-left: 0;
+  }
+  .sel-count {
+    min-width: 0;
+  }
+  .stage-title {
+    display: none;
+  }
+  .stage-bar {
+    gap: 0.5rem;
+    padding: 0.4rem 0.6rem;
+  }
+  .auth-layout {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .tile[aria-pressed="true"] {
+    outline: 3px solid Highlight;
+  }
+  .album-chip[aria-pressed="true"],
+  .seg[aria-pressed="true"],
+  .label-chip[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+  }
+  .wheel-puck,
+  .mask-handle {
+    forced-color-adjust: none;
+  }
+}
