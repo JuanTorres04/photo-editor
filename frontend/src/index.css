@@ -2408,3 +2408,147 @@ body:has(.develop) {
   border-radius: var(--radius-lg);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
 }
+
+/* ---------- sharing ---------- */
+a.button-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.8rem;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--panel-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+a.button-link:hover {
+  background: var(--panel-2);
+  border-color: var(--accent);
+}
+
+.share-dialog {
+  width: min(540px, calc(100vw - 2rem));
+}
+.share-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 1rem;
+}
+.share-form select {
+  padding: 0.35rem 0.5rem;
+}
+.share-list {
+  display: grid;
+  gap: 0.6rem;
+  max-height: 320px;
+  margin: 1rem 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.share-row {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.7rem;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.share-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.share-state {
+  padding: 0.1rem 0.6rem;
+  font-size: 0.72rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+.share-state.active {
+  color: var(--c-fern);
+}
+.share-state.expired,
+.share-state.off {
+  color: var(--text-faint);
+}
+.share-meta {
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+.share-url {
+  display: flex;
+  gap: 0.4rem;
+}
+.share-url input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.8rem;
+}
+.share-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+.share-actions button {
+  padding: 0.3rem 0.7rem;
+  font-size: 0.8rem;
+}
+
+/* the public page a share link opens */
+body:has(.shared) {
+  overflow: hidden;
+}
+.shared {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100vh;
+  height: 100dvh;
+  background: var(--bg);
+}
+.shared-bar,
+.shared-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.7rem 1.25rem;
+}
+.shared-bar {
+  border-bottom: 1px solid var(--line);
+}
+.shared-bar .brand {
+  color: var(--text);
+  text-decoration: none;
+}
+.shared-note {
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+.shared-stage {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 1rem;
+  overflow: hidden;
+  background: #0f1211;
+}
+.shared-foot {
+  font-size: 0.8rem;
+  color: var(--text-faint);
+  border-top: 1px solid var(--line);
+}
+.shared-title {
+  margin: 0;
+  overflow: hidden;
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

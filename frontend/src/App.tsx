@@ -7,6 +7,7 @@ import { AuthPage } from "./pages/AuthPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { useAuthStore } from "./store/authStore";
 import { DevelopPage } from "./pages/DevelopPage";
+import { SharedPage } from "./pages/SharedPage";
 
 export default function App() {
   const init = useAuthStore((state) => state.init);
@@ -22,6 +23,7 @@ export default function App() {
             <Route path="/" element={<LibraryPage />} />
             <Route path="/develop/:photoId" element={<DevelopPage />} />
           </Route>
+          <Route path="/s/:token" element={<SharedPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         <Toaster />

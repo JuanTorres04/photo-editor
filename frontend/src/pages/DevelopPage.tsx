@@ -39,6 +39,7 @@ import type { Size } from "../develop/geometry";
 import { DEFAULT_BRUSH } from "../develop/masks";
 import type { BrushOptions } from "../develop/masks";
 import { sampleColor } from "../develop/sample";
+import { ShareDialog } from "../components/ShareDialog";
 
 type LoadState =
   | { status: "loading" }
@@ -100,6 +101,7 @@ export function DevelopPage() {
   const [painting, setPainting] = useState(false);
   const [showOverlay, setShowOverlay] = useState(false);
   const [brush, setBrush] = useState<BrushOptions>(DEFAULT_BRUSH);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const settings = useDevelopStore((state) => state.settings);
   const savedJson = useDevelopStore((state) => state.savedJson);
@@ -452,6 +454,14 @@ export function DevelopPage() {
                   </button>
                 )}
               </span>
+              <button
+                onClick={() => {
+                  void flush();
+                  setShareOpen(true);
+                }}
+              >
+                Share
+              </button>
               <button className="primary" onClick={() => setExportOpen(true)}>
                 Export
               </button>
@@ -675,6 +685,13 @@ export function DevelopPage() {
           </>
         )}
       </aside>
+      {view.status === "ready" && (
+        <ShareDialog
+          photo={view.photo}
+          open={shareOpen}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
       {view.status === "ready" && (
         <ExportDialog
           photo={view.photo}
