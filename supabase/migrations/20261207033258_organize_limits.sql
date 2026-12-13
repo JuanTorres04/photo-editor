@@ -38,7 +38,7 @@ $$;
 create trigger albums_quota before insert on public.albums
   for each row execute function public.enforce_album_quota();
 
--- ...and at most 50 tags
+-- at most 50 tags
 create function public.enforce_tag_quota()
 returns trigger
 language plpgsql
