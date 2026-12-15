@@ -181,7 +181,6 @@ export function ShareDialog({ photo, open, onClose }: ShareDialogProps) {
         </button>
       </form>
       <p className="muted">
-        Downloads adds a Download button to the shared page so people can save a copy.
       </p>
 
       {links === null && <p className="muted">Loading...</p>}
