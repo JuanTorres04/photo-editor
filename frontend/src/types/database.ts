@@ -44,6 +44,7 @@ export type Database = {
           album_id: string
           photo_id: string
         }
+        ComputedFields: never
         Insert: {
           album_id: string
           photo_id: string
@@ -76,6 +77,7 @@ export type Database = {
           name: string
           owner_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -96,21 +98,22 @@ export type Database = {
           id: string
           name: string
           photo_id: string
-          settings: Json
+          settings: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
           name: string
           photo_id: string
-          settings: Json
+          settings: NonNullable<Json>
         }
         Update: {
           created_at?: string
           id?: string
           name?: string
           photo_id?: string
-          settings?: Json
+          settings?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -125,17 +128,18 @@ export type Database = {
       edits: {
         Row: {
           photo_id: string
-          settings: Json
+          settings: NonNullable<Json>
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           photo_id: string
-          settings?: Json
+          settings?: NonNullable<Json>
           updated_at?: string
         }
         Update: {
           photo_id?: string
-          settings?: Json
+          settings?: NonNullable<Json>
           updated_at?: string
         }
         Relationships: [
@@ -153,6 +157,7 @@ export type Database = {
           photo_id: string
           tag_id: string
         }
+        ComputedFields: never
         Insert: {
           photo_id: string
           tag_id: string
@@ -194,6 +199,7 @@ export type Database = {
           title: string
           width: number
         }
+        ComputedFields: never
         Insert: {
           color_label?: string
           created_at?: string
@@ -232,21 +238,22 @@ export type Database = {
           id: string
           name: string
           owner_id: string | null
-          settings: Json
+          settings: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
           name: string
           owner_id?: string | null
-          settings: Json
+          settings: NonNullable<Json>
         }
         Update: {
           created_at?: string
           id?: string
           name?: string
           owner_id?: string | null
-          settings?: Json
+          settings?: NonNullable<Json>
         }
         Relationships: []
       }
@@ -256,6 +263,7 @@ export type Database = {
           display_name: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           display_name?: string
@@ -270,6 +278,7 @@ export type Database = {
       }
       share_links: {
         Row: {
+          allow_download: boolean
           created_at: string
           expires_at: string | null
           owner_id: string
@@ -277,7 +286,9 @@ export type Database = {
           revoked_at: string | null
           token: string
         }
+        ComputedFields: never
         Insert: {
+          allow_download?: boolean
           created_at?: string
           expires_at?: string | null
           owner_id?: string
@@ -286,6 +297,7 @@ export type Database = {
           token?: string
         }
         Update: {
+          allow_download?: boolean
           created_at?: string
           expires_at?: string | null
           owner_id?: string
@@ -309,6 +321,7 @@ export type Database = {
           name: string
           owner_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           name: string

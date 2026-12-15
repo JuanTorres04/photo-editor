@@ -89,7 +89,7 @@ Deno.serve(async (request) => {
 
   const { data: link, error: linkError } = await supabase
     .from("share_links")
-    .select("photo_id, owner_id, expires_at, revoked_at")
+    .select("photo_id, owner_id, expires_at, revoked_at, allow_download")
     .eq("token", token)
     .maybeSingle();
   if (linkError) {
@@ -138,5 +138,6 @@ Deno.serve(async (request) => {
     settings: edit.data?.settings ?? {},
     previewUrl: signed.data.signedUrl,
     expiresAt: link.expires_at,
+    allowDownload: link.allow_download === true,
   });
 });

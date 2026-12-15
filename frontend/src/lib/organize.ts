@@ -22,17 +22,19 @@ function stripControl(value: string): string {
 
 /** Tidies an album name the way the database does: no control characters, single spaces, at most 60 letters. */
 export function cleanAlbumName(value: string): string {
-  return stripControl(value).replace(/\s+/g, " ").trim().slice(0, 60);
+  return stripControl(value).replace(/\s+/g, " ").trim().slice(0, 60).trim();
 }
 
 /** Tidies a tag the way the database does: no leading #, single spaces, lower case, at most 30 letters. */
 export function cleanTagName(value: string): string {
   return stripControl(value)
-    .replace(/^#+/, "")
     .replace(/\s+/g, " ")
     .trim()
+    .replace(/^#+\s*/, "")
+    .trim()
     .toLowerCase()
-    .slice(0, 30);
+    .slice(0, 30)
+    .trim();
 }
 
 function isUniqueViolation(error: unknown): boolean {

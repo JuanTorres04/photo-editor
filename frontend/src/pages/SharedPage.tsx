@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Logo } from "../components/Logo";
+import { renderExport } from "../develop/export";
 import { croppedSize } from "../develop/geometry";
 import { DevelopRenderer } from "../develop/renderer";
 import { normalizeSettings } from "../develop/settings";
 import type { EditSettings } from "../develop/settings";
 import { APP_NAME } from "../lib/config";
+import { downloadBlob, exportFileName } from "../lib/download";
 import { getErrorMessage } from "../lib/errors";
 import { fetchShared } from "../lib/share";
 import { useFit } from "../lib/useFit";
@@ -18,7 +20,9 @@ type ViewState =
       status: "ready";
       title: string;
       expiresAt: string | null;
+      allowDownload: boolean;
       settings: EditSettings;
+      blob: Blob;
       bitmap: ImageBitmap;
     };
 
@@ -28,6 +32,8 @@ export function SharedPage() {
   const { token } = useParams<{ token: string }>();
   const [state, setState] = useState<ViewState>({ status: "loading" });
   const [glError, setGlError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const invalid = !token || !UUID.test(token);
@@ -71,7 +77,8 @@ export function SharedPage() {
       try {
         const response = await fetch(result.photo.previewUrl);
         if (!response.ok) throw new Error("The photo couldn't be loaded.");
-        const decoded = await createImageBitmap(await response.blob());
+        const blob = await response.blob();
+        const decoded = await createImageBitmap(blob);
         if (cancelled) {
           decoded.close();
           return;
@@ -80,7 +87,9 @@ export function SharedPage() {
           status: "ready",
           title: result.photo.title,
           expiresAt: result.photo.expiresAt,
+          allowDownload: result.photo.allowDownload,
           settings: normalizeSettings(result.photo.settings),
+          blob,
           bitmap: decoded,
         });
       } catch (err) {
@@ -126,6 +135,39 @@ export function SharedPage() {
     };
   }, [state]);
 
+  // Makes a JPEG of the edited photo, the same way the editor exports one, and saves it
+  const handleDownload = async () => {
+    if (view.status !== "ready") return;
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      const out = croppedSize(
+        view.bitmap.width,
+        view.bitmap.height,
+        view.settings.crop,
+      );
+      const file = await renderExport(
+        view.blob,
+        view.settings,
+        {
+          id: "shared",
+          label: "Shared photo",
+          width: out.width,
+          height: out.height,
+          scale: 1,
+        },
+        "jpeg",
+        0.92,
+        () => undefined,
+      );
+      downloadBlob(file, exportFileName(view.title, file.type || "image/jpeg"));
+    } catch (err) {
+      setDownloadError(getErrorMessage(err));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <div className="shared">
       <header className="shared-bar">
@@ -133,15 +175,27 @@ export function SharedPage() {
           <Logo />
           {APP_NAME}
         </Link>
-        {view.status === "ready" && view.expiresAt && (
-          <span className="shared-note">
-            This link expires{" "}
-            {new Date(view.expiresAt).toLocaleDateString(undefined, {
-              month: "short",
-              day: "numeric",
-            })}
-          </span>
-        )}
+        <div className="shared-actions">
+          {view.status === "ready" && view.expiresAt && (
+            <span className="shared-note">
+              This link expires{" "}
+              {new Date(view.expiresAt).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+              })}
+            </span>
+          )}
+          {view.status === "ready" && view.allowDownload && !glError && (
+            <button
+              className="primary"
+              disabled={downloading}
+              aria-busy={downloading}
+              onClick={() => void handleDownload()}
+            >
+              {downloading ? "Preparing..." : "Download"}
+            </button>
+          )}
+        </div>
       </header>
 
       <main className="shared-stage" ref={fit.ref}>
@@ -190,6 +244,11 @@ export function SharedPage() {
       <footer className="shared-foot">
         {view.status === "ready" && (
           <h1 className="shared-title">{view.title}</h1>
+        )}
+        {downloadError && (
+          <span className="form-error" role="alert">
+            {downloadError}
+          </span>
         )}
         <span>Shared with {APP_NAME}, a browser photo editor.</span>
       </footer>

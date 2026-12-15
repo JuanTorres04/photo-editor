@@ -107,7 +107,11 @@ describe("rotate and flip", () => {
   it("turns the box with the photo", () => {
     const turned = rotateGeometry(crop, true);
     expect(turned.quarter).toBe(1);
-    expect(rectOf(turned)).toEqual({ x: 0.4, y: 0.1, w: 0.4, h: 0.3 });
+    const rect = rectOf(turned);
+    expect(rect.x).toBeCloseTo(0.4, 9);
+    expect(rect.y).toBeCloseTo(0.1, 9);
+    expect(rect.w).toBeCloseTo(0.4, 9);
+    expect(rect.h).toBeCloseTo(0.3, 9);
   });
 
   it("four quarter turns bring everything back", () => {

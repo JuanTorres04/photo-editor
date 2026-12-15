@@ -2635,3 +2635,13 @@ body:has(.shared) {
     forced-color-adjust: none;
   }
 }
+
+.shared-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.share-form .check {
+  font-size: 0.85rem;
+}

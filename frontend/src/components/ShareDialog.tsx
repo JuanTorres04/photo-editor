@@ -9,6 +9,7 @@ import {
   linkState,
   listShares,
   revokeShare,
+  setShareDownload,
   shareUrl,
 } from "../lib/share";
 import type { ShareLink } from "../lib/share";
@@ -40,6 +41,7 @@ export function ShareDialog({ photo, open, onClose }: ShareDialogProps) {
   const push = useToastStore((state) => state.push);
   const [links, setLinks] = useState<ShareLink[] | null>(null);
   const [expiry, setExpiry] = useState("7");
+  const [allowDownload, setAllowDownload] = useState(true);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -83,7 +85,7 @@ export function ShareDialog({ photo, open, onClose }: ShareDialogProps) {
     const option = EXPIRY_OPTIONS.find((item) => item.id === expiry);
     if (!option) return;
     void run(async () => {
-      const link = await createShare(photo.id, option.days);
+      const link = await createShare(photo.id, option.days, allowDownload);
       setLinks((previous) => [link, ...(previous ?? [])]);
       push("Link created. Copy it and send it to anyone.", "success");
     });
@@ -97,6 +99,22 @@ export function ShareDialog({ photo, open, onClose }: ShareDialogProps) {
       push("Couldn't copy automatically. Select the link and copy it by hand.");
     }
   };
+
+  const toggleDownloads = (link: ShareLink) =>
+    void run(async () => {
+      const updated = await setShareDownload(link.token, !link.allow_download);
+      setLinks((previous) =>
+        (previous ?? []).map((item) =>
+          item.token === link.token ? updated : item,
+        ),
+      );
+      push(
+        updated.allow_download
+          ? "Downloads are on for this link."
+          : "Downloads are off for this link.",
+        "success",
+      );
+    });
 
   const turnOff = (link: ShareLink) =>
     void run(async () => {
@@ -149,10 +167,22 @@ export function ShareDialog({ photo, open, onClose }: ShareDialogProps) {
             </option>
           ))}
         </select>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={allowDownload}
+            disabled={busy}
+            onChange={(event) => setAllowDownload(event.target.checked)}
+          />
+          Let people download it
+        </label>
         <button type="submit" className="primary" disabled={busy}>
           Create link
         </button>
       </form>
+      <p className="muted">
+        Downloads adds a Download button to the shared page so people can save a copy.
+      </p>
 
       {links === null && <p className="muted">Loading...</p>}
       {links !== null && links.length === 0 && (
@@ -176,7 +206,8 @@ export function ShareDialog({ photo, open, onClose }: ShareDialogProps) {
                     Created {dateOnly(link.created_at)} ·{" "}
                     {link.expires_at
                       ? `${state === "expired" ? "expired" : "expires"} ${dateAndTime(link.expires_at)}`
-                      : "never expires"}
+                      : "never expires"}{" "}
+                    · downloads {link.allow_download ? "on" : "off"}
                   </span>
                 </div>
                 {state === "active" && (
@@ -202,6 +233,17 @@ export function ShareDialog({ photo, open, onClose }: ShareDialogProps) {
                     >
                       Open
                     </a>
+                  )}
+                  {state === "active" && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => toggleDownloads(link)}
+                    >
+                      {link.allow_download
+                        ? "Turn downloads off"
+                        : "Turn downloads on"}
+                    </button>
                   )}
                   {state === "active" ? (
                     <button

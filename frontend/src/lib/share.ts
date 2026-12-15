@@ -38,6 +38,7 @@ export async function listShares(photoId: string): Promise<ShareLink[]> {
 export async function createShare(
   photoId: string,
   days: number | null,
+  allowDownload: boolean,
 ): Promise<ShareLink> {
   const expires_at =
     days === null
@@ -45,7 +46,21 @@ export async function createShare(
       : new Date(Date.now() + days * 86_400_000).toISOString();
   const { data, error } = await supabase
     .from("share_links")
-    .insert({ photo_id: photoId, expires_at })
+    .insert({ photo_id: photoId, expires_at, allow_download: allowDownload })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function setShareDownload(
+  token: string,
+  allowDownload: boolean,
+): Promise<ShareLink> {
+  const { data, error } = await supabase
+    .from("share_links")
+    .update({ allow_download: allowDownload })
+    .eq("token", token)
     .select()
     .single();
   if (error) throw error;
@@ -78,6 +93,7 @@ export interface SharedPhoto {
   settings: unknown;
   previewUrl: string;
   expiresAt: string | null;
+  allowDownload: boolean;
 }
 
 export type SharedResult =
@@ -128,6 +144,7 @@ export async function fetchShared(token: string): Promise<SharedResult> {
         previewUrl,
         expiresAt:
           typeof record.expiresAt === "string" ? record.expiresAt : null,
+        allowDownload: record.allowDownload === true,
       },
     };
   } catch {
